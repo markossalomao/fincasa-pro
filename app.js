@@ -228,11 +228,17 @@ const GAS_API_URL = 'https://tinyurl.com/financasapro';
         body: JSON.stringify({ action: fnName, args: args })
       });
 
-      if (!response.ok) {
-        throw new Error('Erro HTTP ' + response.status + ' ao conectar ao servidor.');
+      const rawText = await response.text();
+      let res;
+      try {
+        res = JSON.parse(rawText);
+      } catch (parseErr) {
+        throw new Error(
+          'O servidor Google não retornou JSON (HTTP ' + response.status + '). ' +
+          'Verifique se o doPost(e) está publicado em uma Nova versão e se "Quem pode acessar" está como "Qualquer pessoa".'
+        );
       }
 
-      const res = await response.json();
       if (res && res.ok) return res;
 
       if (res && res.code === 'AUTH_ERROR') {
@@ -242,6 +248,11 @@ const GAS_API_URL = 'https://tinyurl.com/financasapro';
     } catch (err) {
       if (err.name === 'AbortError') {
         throw new Error('Tempo limite excedido ao comunicar com o servidor.');
+      }
+      if (String(err.message).includes('Failed to fetch')) {
+        throw new Error(
+          'Bloqueio de conexão/CORS com o Google Apps Script. Confira no Apps Script: (1) Versão: Nova versão publicada, (2) Quem pode acessar: Qualquer pessoa, (3) URL /exec correta em GAS_API_URL.'
+        );
       }
       throw err;
     } finally {
