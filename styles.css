@@ -1,0 +1,328 @@
+:root {
+    --apple-ease: cubic-bezier(0.22, 1, 0.36, 1);
+    --apple-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+
+    /* Tema Claro */
+    --bg-gradient: radial-gradient(circle at 12% 18%, rgba(99, 102, 241, 0.22), transparent 42%),
+                   radial-gradient(circle at 88% 12%, rgba(16, 185, 129, 0.18), transparent 40%),
+                   radial-gradient(circle at 75% 88%, rgba(236, 72, 153, 0.16), transparent 45%),
+                   linear-gradient(160deg, #f8fafc 0%, #eef2ff 50%, #f1f5f9 100%);
+    --glass-bg: rgba(255, 255, 255, 0.68);
+    --glass-bg-strong: rgba(255, 255, 255, 0.86);
+    --glass-border: rgba(255, 255, 255, 0.72);
+    --glass-stroke: rgba(15, 23, 42, 0.08);
+    --glass-shadow: 0 12px 36px rgba(15, 23, 42, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+    --text-main: #0f172a;
+    --text-muted: #475569;
+    --input-bg: rgba(255, 255, 255, 0.78);
+    --input-border: rgba(15, 23, 42, 0.14);
+    --divider: rgba(15, 23, 42, 0.08);
+    --swal-bg: rgba(255, 255, 255, 0.92);
+    --swal-text: #0f172a;
+  }
+
+  html.dark {
+    --bg-gradient: radial-gradient(circle at 15% 15%, rgba(99, 102, 241, 0.28), transparent 44%),
+                   radial-gradient(circle at 86% 18%, rgba(16, 185, 129, 0.18), transparent 42%),
+                   radial-gradient(circle at 70% 85%, rgba(56, 189, 248, 0.16), transparent 46%),
+                   linear-gradient(160deg, #020617 0%, #0b1120 48%, #0f172a 100%);
+    --glass-bg: rgba(15, 23, 42, 0.56);
+    --glass-bg-strong: rgba(15, 23, 42, 0.82);
+    --glass-border: rgba(255, 255, 255, 0.12);
+    --glass-stroke: rgba(255, 255, 255, 0.08);
+    --glass-shadow: 0 16px 40px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    --text-main: #f8fafc;
+    --text-muted: #cbd5e1;
+    --input-bg: rgba(30, 41, 59, 0.68);
+    --input-border: rgba(148, 163, 184, 0.22);
+    --divider: rgba(148, 163, 184, 0.14);
+    --swal-bg: rgba(15, 23, 42, 0.94);
+    --swal-text: #f8fafc;
+  }
+
+  html, body {
+    min-height: 100%;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", "Segoe UI", Roboto, sans-serif;
+    font-size: 16px;
+    color: var(--text-main);
+    background: var(--bg-gradient);
+    background-attachment: fixed;
+    -webkit-font-smoothing: antialiased;
+    overflow-x: hidden;
+  }
+
+  /* Regra de legibilidade global: nada abaixo de text-sm (14px) */
+  button, input, select, textarea, label, span, p, a, td, th {
+    font-size: max(14px, 0.875rem);
+  }
+
+  /* Superfícies Glassmorphism */
+  .glass-card {
+    background: var(--glass-bg);
+    backdrop-filter: blur(22px) saturate(160%);
+    -webkit-backdrop-filter: blur(22px) saturate(160%);
+    border: 1px solid var(--glass-border);
+    box-shadow: var(--glass-shadow);
+    border-radius: 1.25rem;
+  }
+
+  .glass-strong {
+    background: var(--glass-bg-strong);
+    backdrop-filter: blur(28px) saturate(180%);
+    -webkit-backdrop-filter: blur(28px) saturate(180%);
+    border: 1px solid var(--glass-border);
+    box-shadow: var(--glass-shadow);
+  }
+
+  .glass-btn {
+    background: var(--glass-bg);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border: 1px solid var(--glass-border);
+    color: var(--text-main);
+    transition: transform 0.22s var(--apple-ease), background-color 0.22s ease, box-shadow 0.22s ease;
+  }
+
+  .glass-btn:hover {
+    transform: translateY(-1px);
+  }
+
+  .glass-btn:active {
+    transform: scale(0.96);
+  }
+
+  .btn-primary {
+    background: linear-gradient(135deg, #6366f1 0%, #4f46e5 55%, #7c3aed 100%);
+    color: #ffffff;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    box-shadow: 0 8px 24px rgba(79, 70, 229, 0.35);
+    transition: transform 0.24s var(--apple-ease), box-shadow 0.24s var(--apple-ease), filter 0.2s ease;
+  }
+
+  .btn-primary:hover {
+    filter: brightness(1.06);
+    transform: translateY(-1px);
+    box-shadow: 0 12px 28px rgba(79, 70, 229, 0.44);
+  }
+
+  .btn-primary:active {
+    transform: scale(0.96);
+  }
+
+  .glass-input {
+    background: var(--input-bg);
+    border: 1px solid var(--input-border);
+    color: var(--text-main);
+    border-radius: 0.9rem;
+    padding: 0.7rem 0.95rem;
+    outline: none;
+    transition: border-color 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease;
+  }
+
+  .glass-input:focus {
+    border-color: #6366f1;
+    box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.22);
+  }
+
+  /* Correção de cor para opções de select no modo escuro */
+  html.dark select.glass-input option {
+    background-color: #0f172a;
+    color: #f8fafc;
+  }
+
+  .text-muted-custom {
+    color: var(--text-muted);
+  }
+
+  .divider-custom {
+    border-color: var(--divider);
+  }
+
+  /* =====================================================================
+     ANIMAÇÕES APPLE-LIKE BEZIER PARA MODAIS (SEMPRE DO CENTRO: 0 -> 1)
+     ===================================================================== */
+  .apple-modal-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0.75rem;
+    background: rgba(2, 6, 23, 0.56);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.3s var(--apple-ease);
+  }
+
+  .apple-modal-overlay.is-open {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .apple-modal-panel {
+    width: 100%;
+    max-width: 620px;
+    max-height: 92dvh;
+    overflow-y: auto;
+    border-radius: 1.5rem;
+    transform-origin: center center;
+    transform: scale(0);
+    opacity: 0;
+    will-change: transform, opacity;
+    transition: transform 0.38s var(--apple-ease), opacity 0.28s var(--apple-ease);
+  }
+
+  .apple-modal-panel.modal-lg {
+    max-width: 820px;
+  }
+
+  .apple-modal-overlay.is-open .apple-modal-panel {
+    transform: scale(1);
+    opacity: 1;
+  }
+
+  .apple-modal-overlay.is-closing .apple-modal-panel {
+    transform: scale(0);
+    opacity: 0;
+    transition: transform 0.28s var(--apple-ease-out), opacity 0.22s ease;
+  }
+
+  /* Transição suave das abas */
+  .tab-view {
+    display: none;
+    animation: tabFadeIn 0.32s var(--apple-ease);
+  }
+  .tab-view.active {
+    display: block;
+  }
+
+  @keyframes tabFadeIn {
+    from { opacity: 0; transform: translateY(8px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  /* Navegação ativa */
+  .nav-item {
+    transition: all 0.24s var(--apple-ease);
+    color: var(--text-muted);
+  }
+  .nav-item.active {
+    background: linear-gradient(135deg, rgba(99, 102, 241, 0.22), rgba(124, 58, 237, 0.16));
+    color: #6366f1;
+    border: 1px solid rgba(99, 102, 241, 0.32);
+    font-weight: 600;
+  }
+  html.dark .nav-item.active {
+    color: #a5b4fc;
+  }
+
+  /* Cartão de Crédito visual */
+  .credit-card-visual {
+    position: relative;
+    overflow: hidden;
+    border-radius: 1.35rem;
+    color: #ffffff;
+    box-shadow: 0 14px 30px rgba(0, 0, 0, 0.24);
+  }
+  .credit-card-visual::before {
+    content: "";
+    position: absolute;
+    inset: -35% -15% auto auto;
+    width: 190px;
+    height: 190px;
+    border-radius: 9999px;
+    background: rgba(255, 255, 255, 0.14);
+    pointer-events: none;
+  }
+  .credit-card-visual::after {
+    content: "";
+    position: absolute;
+    inset: auto auto -40% -18%;
+    width: 170px;
+    height: 170px;
+    border-radius: 9999px;
+    background: rgba(255, 255, 255, 0.08);
+    pointer-events: none;
+  }
+
+  /* Scrollbars elegantes */
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: rgba(148, 163, 184, 0.35);
+    border-radius: 9999px;
+  }
+
+  /* SweetAlert2 com tema glassmorphism + animação Apple-like */
+  .swal2-popup {
+    background: var(--swal-bg) !important;
+    color: var(--swal-text) !important;
+    backdrop-filter: blur(26px) !important;
+    -webkit-backdrop-filter: blur(26px) !important;
+    border: 1px solid var(--glass-border) !important;
+    border-radius: 1.5rem !important;
+    font-size: 1rem !important;
+  }
+  .swal2-title {
+    color: var(--swal-text) !important;
+    font-size: 1.35rem !important;
+  }
+  .swal2-html-container {
+    color: var(--text-muted) !important;
+    font-size: 0.95rem !important;
+  }
+  .swal-apple-show {
+    animation: swalAppleShow 0.34s var(--apple-ease) forwards !important;
+  }
+  .swal-apple-hide {
+    animation: swalAppleHide 0.24s var(--apple-ease-out) forwards !important;
+  }
+  @keyframes swalAppleShow {
+    from { transform: scale(0); opacity: 0; }
+    to { transform: scale(1); opacity: 1; }
+  }
+  @keyframes swalAppleHide {
+    from { transform: scale(1); opacity: 1; }
+    to { transform: scale(0); opacity: 0; }
+  }
+
+  /* Espaço inferior no mobile para não cobrir conteúdo pela bottom nav */
+  .main-content-pad {
+    padding-bottom: 6.2rem;
+  }
+  @media (min-width: 1024px) {
+    .main-content-pad {
+      padding-bottom: 2rem;
+    }
+  }
+
+  /* Garante que a tela de login ocupe o iframe inteiro e apareça mesmo se a CDN atrasar */
+  #login-view {
+    position: fixed;
+    inset: 0;
+    z-index: 45;
+    overflow-y: auto;
+    padding: 1rem;
+    align-items: center;
+    justify-content: center;
+    background: var(--bg-gradient);
+  }
+
+  #login-view .glass-card {
+    width: 100%;
+    max-width: 28rem;
+    margin: auto;
+  }
+
+  #app-shell {
+    width: 100%;
+    min-height: 100vh;
+  }
