@@ -1,1 +1,800 @@
+<!DOCTYPE html>
+<html lang="pt-BR" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>FinCasa Pro — Controle Financeiro</title>
 
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            brand: {
+              500: '#6366f1',
+              600: '#4f46e5',
+              700: '#4338ca'
+            }
+          }
+        }
+      }
+    };
+  </script>
+
+  <!-- Font Awesome 6 -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
+
+  <!-- ApexCharts -->
+  <script src="https://cdn.jsdelivr.net/npm/apexcharts"></script>
+
+  <!-- SweetAlert2 -->
+  <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+
+  <!-- Estilos Glassmorphism + Animações Apple-like -->
+  <?!= include('Styles'); ?>
+</head>
+<body class="min-h-screen antialiased selection:bg-indigo-500 selection:text-white">
+
+  <!-- ===================================================================
+       TELA DE LOADING INICIAL
+       =================================================================== -->
+  <div id="global-loader" style="display: none;" class="fixed inset-0 z-[90] flex flex-col items-center justify-center bg-slate-950/70 backdrop-blur-xl">
+    <div class="glass-strong rounded-3xl px-8 py-7 flex flex-col items-center gap-4">
+      <div class="w-12 h-12 rounded-2xl btn-primary flex items-center justify-center animate-pulse">
+        <i class="fa-solid fa-wallet text-xl"></i>
+      </div>
+      <p class="text-base font-semibold" id="loader-text">Carregando FinCasa Pro...</p>
+    </div>
+  </div>
+
+  <!-- ===================================================================
+       TELA DE LOGIN (APENAS QUANDO DESLOGADO)
+       =================================================================== -->
+  <section id="login-view" class="hidden min-h-screen flex items-center justify-center p-4">
+    <div class="w-full max-w-md glass-card p-6 sm:p-8 relative">
+      <button type="button" id="login-theme-toggle" class="glass-btn absolute top-4 right-4 w-11 h-11 rounded-2xl flex items-center justify-center" title="Alternar tema">
+        <i class="fa-solid fa-sun text-amber-400"></i>
+      </button>
+
+      <div class="flex flex-col items-center text-center mb-7">
+        <div class="w-16 h-16 rounded-3xl btn-primary flex items-center justify-center mb-4">
+          <i class="fa-solid fa-wallet text-2xl"></i>
+        </div>
+        <h1 class="text-2xl font-bold tracking-tight">FinCasa Pro</h1>
+        <p class="text-sm text-muted-custom mt-1">Gestão financeira caseira segura e multiusuário</p>
+      </div>
+
+      <form id="login-form" class="space-y-4">
+        <div>
+          <label for="login-username" class="block text-sm font-medium mb-1.5">Usuário ou E-mail</label>
+          <div class="relative">
+            <i class="fa-solid fa-user absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-custom"></i>
+            <input id="login-username" type="text" required autocomplete="username" placeholder="Digite seu usuário"
+                   class="glass-input w-full pl-10">
+          </div>
+        </div>
+
+        <div>
+          <label for="login-password" class="block text-sm font-medium mb-1.5">Senha</label>
+          <div class="relative">
+            <i class="fa-solid fa-lock absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-custom"></i>
+            <input id="login-password" type="password" required autocomplete="current-password" placeholder="Digite sua senha"
+                   class="glass-input w-full pl-10 pr-11">
+            <button type="button" id="toggle-login-pass" class="absolute right-3 top-1/2 -translate-y-1/2 text-muted-custom p-1">
+              <i class="fa-solid fa-eye"></i>
+            </button>
+          </div>
+        </div>
+
+        <button type="submit" id="btn-login-submit" class="btn-primary w-full py-3.5 rounded-2xl font-semibold text-base flex items-center justify-center gap-2 mt-2">
+          <i class="fa-solid fa-right-to-bracket"></i>
+          <span>Entrar no Sistema</span>
+        </button>
+      </form>
+
+      <div class="mt-6 pt-5 border-t divider-custom text-center">
+        <p class="text-sm text-muted-custom">
+          <i class="fa-solid fa-shield-halved text-emerald-500 mr-1.5"></i>
+          Dados protegidos com criptografia e auditoria no servidor
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================================================================
+       APLICAÇÃO PRINCIPAL (AUTENTICADA)
+       =================================================================== -->
+  <div id="app-shell" class="hidden min-h-screen flex flex-col lg:flex-row">
+
+    <!-- SIDEBAR DESKTOP -->
+    <aside class="hidden lg:flex lg:flex-col lg:w-72 lg:fixed lg:inset-y-0 lg:left-0 p-4 z-30">
+      <div class="glass-card h-full flex flex-col p-4">
+        <div class="flex items-center gap-3 px-2 py-2 mb-5">
+          <div class="w-11 h-11 rounded-2xl btn-primary flex items-center justify-center shrink-0">
+            <i class="fa-solid fa-wallet text-lg"></i>
+          </div>
+          <div class="min-w-0">
+            <div class="text-lg font-bold truncate"><?= appName ?></div>
+            <div class="text-sm text-muted-custom truncate" id="sidebar-user-role">Usuário</div>
+          </div>
+        </div>
+
+        <nav class="space-y-1.5 flex-1">
+          <button type="button" data-tab="dashboard" class="nav-item active w-full flex items-center gap-3 px-4 py-3 rounded-2xl text-sm">
+            <i class="fa-solid fa-chart-pie w-5"></i><span>Dashboard</span>
+          </button>
+          <button type="button" data-tab="transacoes" class="nav-item w-full flex items-center gap-3 px-4 py-3 rounded-2xl text-sm">
+            <i class="fa-solid fa-arrow-right-arrow-left w-5"></i><span>Lançamentos</span>
+          </button>
+          <button type="button" data-tab="cartoes" class="nav-item w-full flex items-center gap-3 px-4 py-3 rounded-2xl text-sm">
+            <i class="fa-solid fa-credit-card w-5"></i><span>Cartões</span>
+          </button>
+          <button type="button" data-tab="categorias" class="nav-item w-full flex items-center gap-3 px-4 py-3 rounded-2xl text-sm">
+            <i class="fa-solid fa-tags w-5"></i><span>Categorias</span>
+          </button>
+
+          <div class="admin-only hidden pt-4 mt-4 border-t divider-custom space-y-1.5">
+            <p class="px-4 text-sm font-semibold text-muted-custom mb-1">Administração</p>
+            <button type="button" data-tab="usuarios" class="nav-item w-full flex items-center gap-3 px-4 py-3 rounded-2xl text-sm">
+              <i class="fa-solid fa-users-gear w-5"></i><span>Usuários</span>
+            </button>
+            <button type="button" data-tab="auditoria" class="nav-item w-full flex items-center gap-3 px-4 py-3 rounded-2xl text-sm">
+              <i class="fa-solid fa-shield-halved w-5"></i><span>Auditoria Logs</span>
+            </button>
+          </div>
+        </nav>
+
+        <div class="pt-4 mt-4 border-t divider-custom space-y-2">
+          <button type="button" id="btn-open-profile" class="glass-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-2xl text-sm">
+            <div class="w-9 h-9 rounded-xl bg-indigo-500/20 text-indigo-400 flex items-center justify-center shrink-0">
+              <i class="fa-solid fa-user"></i>
+            </div>
+            <div class="text-left min-w-0 flex-1">
+              <div class="text-sm font-semibold truncate" id="sidebar-user-name">-</div>
+              <div class="text-sm text-muted-custom">Minha senha</div>
+            </div>
+          </button>
+
+          <div class="grid grid-cols-2 gap-2">
+            <button type="button" id="btn-theme-toggle" class="glass-btn py-2.5 rounded-2xl text-sm flex items-center justify-center gap-2">
+              <i class="fa-solid fa-sun text-amber-400"></i><span>Tema</span>
+            </button>
+            <button type="button" id="btn-logout" class="glass-btn py-2.5 rounded-2xl text-sm flex items-center justify-center gap-2 text-rose-500">
+              <i class="fa-solid fa-right-from-bracket"></i><span>Sair</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- CONTEÚDO PRINCIPAL -->
+    <div class="flex-1 lg:pl-72 flex flex-col min-h-screen w-full">
+
+      <!-- TOPBAR STICKY RESPONSIVA -->
+      <header class="sticky top-0 z-20 p-3 sm:p-4 pb-0">
+        <div class="glass-strong rounded-2xl px-3.5 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <div class="lg:hidden w-10 h-10 rounded-xl btn-primary flex items-center justify-center shrink-0">
+              <i class="fa-solid fa-wallet"></i>
+            </div>
+            <div class="min-w-0">
+              <h2 id="page-title" class="text-lg font-bold leading-tight truncate">Dashboard</h2>
+              <p class="text-sm text-muted-custom truncate hidden sm:block" id="page-subtitle">Visão geral das suas finanças</p>
+            </div>
+          </div>
+
+          <div class="flex items-center flex-wrap gap-2">
+            <!-- Seletor de Mês/Ano -->
+            <div class="flex items-center glass-btn rounded-xl overflow-hidden">
+              <button type="button" id="btn-prev-month" class="px-3 py-2 hover:bg-indigo-500/15" title="Mês anterior">
+                <i class="fa-solid fa-chevron-left"></i>
+              </button>
+              <span id="current-month-label" class="px-2 sm:px-3 text-sm font-semibold whitespace-nowrap">--/----</span>
+              <button type="button" id="btn-next-month" class="px-3 py-2 hover:bg-indigo-500/15" title="Próximo mês">
+                <i class="fa-solid fa-chevron-right"></i>
+              </button>
+            </div>
+
+            <!-- Filtro de escopo (visível somente para ADMIN) -->
+            <select id="admin-scope-select" class="admin-only hidden glass-input py-2 px-3 text-sm max-w-[180px]">
+              <option value="ALL">Todos os Usuários</option>
+            </select>
+
+            <!-- Botão Tema rápido mobile -->
+            <button type="button" id="btn-theme-toggle-mobile" class="lg:hidden glass-btn w-10 h-10 rounded-xl flex items-center justify-center" title="Alternar tema">
+              <i class="fa-solid fa-sun text-amber-400"></i>
+            </button>
+
+            <!-- Menu/Sair rápido mobile -->
+            <button type="button" id="btn-mobile-menu" class="lg:hidden glass-btn w-10 h-10 rounded-xl flex items-center justify-center" title="Mais opções">
+              <i class="fa-solid fa-bars"></i>
+            </button>
+
+            <!-- Botão Novo Lançamento -->
+            <button type="button" id="btn-new-transaction" class="btn-primary px-3.5 sm:px-4 py-2 rounded-xl text-sm font-semibold flex items-center gap-2">
+              <i class="fa-solid fa-plus"></i>
+              <span class="hidden sm:inline">Novo Lançamento</span>
+              <span class="sm:hidden">Novo</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <!-- ÁREA DAS ABAS -->
+      <main class="flex-1 p-3 sm:p-4 main-content-pad space-y-4">
+
+        <!-- ABA: DASHBOARD -->
+        <section id="tab-dashboard" class="tab-view active space-y-4">
+          <!-- KPIs -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
+            <div class="glass-card p-5">
+              <div class="flex items-center justify-between mb-2">
+                <span class="text-sm font-medium text-muted-custom">Saldo Previsto</span>
+                <div class="w-10 h-10 rounded-xl bg-indigo-500/20 text-indigo-400 flex items-center justify-center">
+                  <i class="fa-solid fa-scale-balanced"></i>
+                </div>
+              </div>
+              <div id="kpi-saldo-previsto" class="text-2xl font-bold tracking-tight">R$ 0,00</div>
+              <div class="text-sm text-muted-custom mt-1">Realizado: <span id="kpi-saldo-realizado" class="font-semibold">R$ 0,00</span></div>
+            </div>
+
+            <div class="glass-card p-5">
+              <div class="flex items-center justify-between mb-2">
+                <span class="text-sm font-medium text-muted-custom">Entradas</span>
+                <div class="w-10 h-10 rounded-xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center">
+                  <i class="fa-solid fa-arrow-trend-up"></i>
+                </div>
+              </div>
+              <div id="kpi-entradas" class="text-2xl font-bold tracking-tight text-emerald-500">R$ 0,00</div>
+              <div class="text-sm text-muted-custom mt-1">Pendente: <span id="kpi-pendente-receber" class="font-semibold">R$ 0,00</span></div>
+            </div>
+
+            <div class="glass-card p-5">
+              <div class="flex items-center justify-between mb-2">
+                <span class="text-sm font-medium text-muted-custom">Saídas</span>
+                <div class="w-10 h-10 rounded-xl bg-rose-500/20 text-rose-400 flex items-center justify-center">
+                  <i class="fa-solid fa-arrow-trend-down"></i>
+                </div>
+              </div>
+              <div id="kpi-saidas" class="text-2xl font-bold tracking-tight text-rose-500">R$ 0,00</div>
+              <div class="text-sm text-muted-custom mt-1">A pagar: <span id="kpi-pendente-pagar" class="font-semibold">R$ 0,00</span></div>
+            </div>
+
+            <div class="glass-card p-5">
+              <div class="flex items-center justify-between mb-2">
+                <span class="text-sm font-medium text-muted-custom">Fatura Aberta</span>
+                <div class="w-10 h-10 rounded-xl bg-amber-500/20 text-amber-400 flex items-center justify-center">
+                  <i class="fa-solid fa-credit-card"></i>
+                </div>
+              </div>
+              <div id="kpi-fatura-aberta" class="text-2xl font-bold tracking-tight text-amber-500">R$ 0,00</div>
+              <div class="text-sm text-muted-custom mt-1">Limite usado: <span id="kpi-limite-usado" class="font-semibold">R$ 0,00</span></div>
+            </div>
+          </div>
+
+          <!-- Gráficos ApexCharts -->
+          <div class="grid grid-cols-1 xl:grid-cols-3 gap-4">
+            <div class="glass-card p-4 sm:p-5 xl:col-span-2">
+              <div class="flex items-center justify-between mb-3">
+                <h3 class="text-base font-bold"><i class="fa-solid fa-chart-column text-indigo-400 mr-2"></i>Fluxo de Caixa (6 meses)</h3>
+              </div>
+              <div id="chart-fluxo" class="w-full min-h-[290px]"></div>
+            </div>
+
+            <div class="glass-card p-4 sm:p-5">
+              <div class="flex items-center justify-between mb-3">
+                <h3 class="text-base font-bold"><i class="fa-solid fa-chart-pie text-pink-400 mr-2"></i>Despesas por Categoria</h3>
+              </div>
+              <div id="chart-categorias" class="w-full min-h-[290px]"></div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 xl:grid-cols-3 gap-4">
+            <div class="glass-card p-4 sm:p-5">
+              <div class="flex items-center justify-between mb-3">
+                <h3 class="text-base font-bold"><i class="fa-solid fa-gauge-high text-cyan-400 mr-2"></i>Uso de Limite (Cartões)</h3>
+              </div>
+              <div id="chart-cartoes" class="w-full min-h-[250px]"></div>
+            </div>
+
+            <div class="glass-card p-4 sm:p-5 xl:col-span-2">
+              <div class="flex items-center justify-between mb-3">
+                <h3 class="text-base font-bold"><i class="fa-solid fa-clock-rotate-left text-emerald-400 mr-2"></i>Últimos Lançamentos do Mês</h3>
+                <button type="button" data-goto-tab="transacoes" class="text-sm font-semibold text-indigo-400 hover:underline">Ver todos</button>
+              </div>
+              <div id="dashboard-recent-list" class="space-y-2.5"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ABA: LANÇAMENTOS (ENTRADAS E SAÍDAS) -->
+        <section id="tab-transacoes" class="tab-view space-y-4">
+          <div class="glass-card p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+            <input id="filter-trans-search" type="text" placeholder="Buscar descrição, categoria..." class="glass-input lg:col-span-2">
+            <select id="filter-trans-tipo" class="glass-input">
+              <option value="TODOS">Todos os tipos</option>
+              <option value="RECEITA">Entradas (Receitas)</option>
+              <option value="DESPESA">Saídas (Despesas)</option>
+            </select>
+            <select id="filter-trans-status" class="glass-input">
+              <option value="TODOS">Todos os status</option>
+              <option value="PAGO">Pago / Recebido</option>
+              <option value="PENDENTE">Pendente</option>
+            </select>
+            <select id="filter-trans-cartao" class="glass-input">
+              <option value="0">Todos os cartões/contas</option>
+            </select>
+          </div>
+
+          <div class="glass-card overflow-hidden">
+            <div class="overflow-x-auto">
+              <table class="w-full text-left border-collapse">
+                <thead>
+                  <tr class="border-b divider-custom text-sm text-muted-custom">
+                    <th class="p-3.5 font-semibold">#</th>
+                    <th class="p-3.5 font-semibold">Descrição</th>
+                    <th class="p-3.5 font-semibold hidden md:table-cell">Categoria</th>
+                    <th class="p-3.5 font-semibold hidden sm:table-cell">Data</th>
+                    <th class="p-3.5 font-semibold text-right">Valor</th>
+                    <th class="p-3.5 font-semibold text-center">Status</th>
+                    <th class="p-3.5 font-semibold text-right">Ações</th>
+                  </tr>
+                </thead>
+                <tbody id="transacoes-table-body" class="divide-y divider-custom text-sm"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- ABA: CARTÕES DE CRÉDITO -->
+        <section id="tab-cartoes" class="tab-view space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <p class="text-sm text-muted-custom">Gerencie seus cartões, faturas mensais e compras parceladas.</p>
+            <button type="button" id="btn-new-card" class="btn-primary px-4 py-2.5 rounded-xl text-sm font-semibold flex items-center gap-2">
+              <i class="fa-solid fa-plus"></i><span>Novo Cartão</span>
+            </button>
+          </div>
+          <div id="cartoes-grid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4"></div>
+        </section>
+
+        <!-- ABA: CATEGORIAS (OBJETOS FINANCEIROS DO USUÁRIO) -->
+        <section id="tab-categorias" class="tab-view space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <p class="text-sm text-muted-custom">Cadastre seus próprios objetos de entradas e saídas financeiras.</p>
+            <button type="button" id="btn-new-category" class="btn-primary px-4 py-2.5 rounded-xl text-sm font-semibold flex items-center gap-2">
+              <i class="fa-solid fa-plus"></i><span>Nova Categoria</span>
+            </button>
+          </div>
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div class="glass-card p-4 sm:p-5">
+              <h3 class="text-base font-bold text-emerald-500 mb-3"><i class="fa-solid fa-arrow-trend-up mr-2"></i>Entradas (Receitas)</h3>
+              <div id="categorias-receita-list" class="space-y-2.5"></div>
+            </div>
+            <div class="glass-card p-4 sm:p-5">
+              <h3 class="text-base font-bold text-rose-500 mb-3"><i class="fa-solid fa-arrow-trend-down mr-2"></i>Saídas (Despesas)</h3>
+              <div id="categorias-despesa-list" class="space-y-2.5"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ABA: USUÁRIOS (SOMENTE ADMIN) -->
+        <section id="tab-usuarios" class="tab-view admin-only hidden space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <p class="text-sm text-muted-custom">Controle total de contas, perfis (ADMIN/USER) e status de acesso.</p>
+            <button type="button" id="btn-new-user" class="btn-primary px-4 py-2.5 rounded-xl text-sm font-semibold flex items-center gap-2">
+              <i class="fa-solid fa-user-plus"></i><span>Novo Usuário</span>
+            </button>
+          </div>
+
+          <div class="glass-card overflow-hidden">
+            <div class="overflow-x-auto">
+              <table class="w-full text-left border-collapse">
+                <thead>
+                  <tr class="border-b divider-custom text-sm text-muted-custom">
+                    <th class="p-3.5 font-semibold">ID</th>
+                    <th class="p-3.5 font-semibold">Nome</th>
+                    <th class="p-3.5 font-semibold">Usuário</th>
+                    <th class="p-3.5 font-semibold">Perfil</th>
+                    <th class="p-3.5 font-semibold">Status</th>
+                    <th class="p-3.5 font-semibold hidden md:table-cell">Criado em</th>
+                    <th class="p-3.5 font-semibold text-right">Ações</th>
+                  </tr>
+                </thead>
+                <tbody id="usuarios-table-body" class="divide-y divider-custom text-sm"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- ABA: AUDITORIA DE LOGS (SOMENTE ADMIN) -->
+        <section id="tab-auditoria" class="tab-view admin-only hidden space-y-4">
+          <div class="glass-card p-4 grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <input id="filter-logs-search" type="text" placeholder="Pesquisar usuário, ação, detalhe..." class="glass-input sm:col-span-2">
+            <div class="flex gap-2">
+              <select id="filter-logs-acao" class="glass-input flex-1">
+                <option value="TODAS">Todas as ações</option>
+                <option value="LOGIN">LOGIN</option>
+                <option value="LOGIN_FALHA">LOGIN_FALHA</option>
+                <option value="LOGOUT">LOGOUT</option>
+                <option value="CREATE">CREATE</option>
+                <option value="UPDATE">UPDATE</option>
+                <option value="DELETE">DELETE</option>
+                <option value="STATUS_TRANSACAO">STATUS_TRANSACAO</option>
+                <option value="PAGAMENTO_FATURA">PAGAMENTO_FATURA</option>
+                <option value="ALTERAR_SENHA">ALTERAR_SENHA</option>
+              </select>
+              <button type="button" id="btn-refresh-logs" class="glass-btn px-3.5 rounded-xl" title="Atualizar logs">
+                <i class="fa-solid fa-rotate"></i>
+              </button>
+            </div>
+          </div>
+
+          <div class="glass-card overflow-hidden">
+            <div class="overflow-x-auto">
+              <table class="w-full text-left border-collapse">
+                <thead>
+                  <tr class="border-b divider-custom text-sm text-muted-custom">
+                    <th class="p-3 font-semibold">#</th>
+                    <th class="p-3 font-semibold">Timestamp</th>
+                    <th class="p-3 font-semibold">Usuário</th>
+                    <th class="p-3 font-semibold">Ação</th>
+                    <th class="p-3 font-semibold">Entidade</th>
+                    <th class="p-3 font-semibold">Detalhes</th>
+                    <th class="p-3 font-semibold">Status</th>
+                  </tr>
+                </thead>
+                <tbody id="logs-table-body" class="divide-y divider-custom text-sm"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+      </main>
+    </div>
+
+    <!-- BOTTOM NAV MOBILE (PRIORIDADE MOBILE) -->
+    <nav class="lg:hidden fixed bottom-2.5 inset-x-2.5 z-40 glass-strong rounded-2xl p-1.5 flex items-center justify-around">
+      <button type="button" data-tab="dashboard" class="nav-item active flex-1 py-2 px-1 rounded-xl flex flex-col items-center gap-0.5 text-sm">
+        <i class="fa-solid fa-chart-pie text-base"></i><span>Início</span>
+      </button>
+      <button type="button" data-tab="transacoes" class="nav-item flex-1 py-2 px-1 rounded-xl flex flex-col items-center gap-0.5 text-sm">
+        <i class="fa-solid fa-arrow-right-arrow-left text-base"></i><span>Extrato</span>
+      </button>
+      <button type="button" data-tab="cartoes" class="nav-item flex-1 py-2 px-1 rounded-xl flex flex-col items-center gap-0.5 text-sm">
+        <i class="fa-solid fa-credit-card text-base"></i><span>Cartões</span>
+      </button>
+      <button type="button" data-tab="categorias" class="nav-item flex-1 py-2 px-1 rounded-xl flex flex-col items-center gap-0.5 text-sm">
+        <i class="fa-solid fa-tags text-base"></i><span>Tipos</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- ===================================================================
+       MODAIS APPLE-LIKE (ABREM/FECHAM DO CENTRO ABSOLUTO 0 -> 1)
+       =================================================================== -->
+
+  <!-- MODAL: LANÇAMENTO FINANCEIRO -->
+  <div id="modal-transacao" class="apple-modal-overlay" aria-hidden="true">
+    <div class="apple-modal-panel glass-strong p-5 sm:p-6">
+      <div class="flex items-center justify-between mb-4">
+        <h3 id="modal-transacao-title" class="text-xl font-bold">Novo Lançamento</h3>
+        <button type="button" data-close-modal="modal-transacao" class="glass-btn w-10 h-10 rounded-xl flex items-center justify-center">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <form id="form-transacao" class="space-y-4">
+        <input type="hidden" id="tr-id">
+        <div class="grid grid-cols-2 gap-2.5">
+          <button type="button" data-tr-tipo="DESPESA" class="tr-tipo-btn py-2.5 rounded-xl font-semibold text-sm border transition">
+            <i class="fa-solid fa-arrow-trend-down mr-1.5"></i>Saída (Despesa)
+          </button>
+          <button type="button" data-tr-tipo="RECEITA" class="tr-tipo-btn py-2.5 rounded-xl font-semibold text-sm border transition">
+            <i class="fa-solid fa-arrow-trend-up mr-1.5"></i>Entrada (Receita)
+          </button>
+        </div>
+        <input type="hidden" id="tr-tipo" value="DESPESA">
+
+        <div>
+          <label for="tr-descricao" class="block text-sm font-medium mb-1">Descrição</label>
+          <input id="tr-descricao" type="text" required placeholder="Ex: Supermercado, Salário..." class="glass-input w-full">
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label for="tr-valor" class="block text-sm font-medium mb-1">Valor (R$)</label>
+            <input id="tr-valor" type="number" step="0.01" min="0.01" required placeholder="0,00" class="glass-input w-full">
+          </div>
+          <div>
+            <label for="tr-data" class="block text-sm font-medium mb-1">Data</label>
+            <input id="tr-data" type="date" required class="glass-input w-full">
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label for="tr-categoria" class="block text-sm font-medium mb-1">Categoria</label>
+            <select id="tr-categoria" class="glass-input w-full"></select>
+          </div>
+          <div>
+            <label for="tr-status" class="block text-sm font-medium mb-1">Status</label>
+            <select id="tr-status" class="glass-input w-full">
+              <option value="PENDENTE">Pendente</option>
+              <option value="PAGO">Pago / Recebido</option>
+            </select>
+          </div>
+        </div>
+
+        <div id="tr-cartao-wrapper" class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label for="tr-cartao" class="block text-sm font-medium mb-1">Cartão de Crédito (opcional)</label>
+            <select id="tr-cartao" class="glass-input w-full"></select>
+          </div>
+          <div id="tr-parcelas-wrapper">
+            <label for="tr-parcelas" class="block text-sm font-medium mb-1">Parcelas</label>
+            <div class="flex gap-2">
+              <input id="tr-parcelas" type="number" min="1" max="48" value="1" class="glass-input w-24">
+              <select id="tr-valor-mode" class="glass-input flex-1">
+                <option value="TOTAL">Valor Total</option>
+                <option value="PARCELA">Por Parcela</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <label for="tr-obs" class="block text-sm font-medium mb-1">Observação (opcional)</label>
+          <textarea id="tr-obs" rows="2" placeholder="Detalhes adicionais..." class="glass-input w-full"></textarea>
+        </div>
+
+        <div class="flex justify-end gap-2.5 pt-2">
+          <button type="button" data-close-modal="modal-transacao" class="glass-btn px-4 py-2.5 rounded-xl font-semibold">Cancelar</button>
+          <button type="submit" class="btn-primary px-5 py-2.5 rounded-xl font-semibold flex items-center gap-2">
+            <i class="fa-solid fa-check"></i><span>Salvar</span>
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: CARTÃO DE CRÉDITO -->
+  <div id="modal-cartao" class="apple-modal-overlay" aria-hidden="true">
+    <div class="apple-modal-panel glass-strong p-5 sm:p-6">
+      <div class="flex items-center justify-between mb-4">
+        <h3 id="modal-cartao-title" class="text-xl font-bold">Novo Cartão</h3>
+        <button type="button" data-close-modal="modal-cartao" class="glass-btn w-10 h-10 rounded-xl flex items-center justify-center">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <form id="form-cartao" class="space-y-4">
+        <input type="hidden" id="card-id">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label for="card-nome" class="block text-sm font-medium mb-1">Nome do Cartão</label>
+            <input id="card-nome" type="text" required placeholder="Ex: Nubank, Itaú..." class="glass-input w-full">
+          </div>
+          <div>
+            <label for="card-bandeira" class="block text-sm font-medium mb-1">Bandeira</label>
+            <select id="card-bandeira" class="glass-input w-full">
+              <option value="Mastercard">Mastercard</option>
+              <option value="Visa">Visa</option>
+              <option value="Elo">Elo</option>
+              <option value="Amex">American Express</option>
+              <option value="Hipercard">Hipercard</option>
+              <option value="Outro">Outro</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div>
+            <label for="card-limite" class="block text-sm font-medium mb-1">Limite (R$)</label>
+            <input id="card-limite" type="number" step="0.01" min="1" required placeholder="5000.00" class="glass-input w-full">
+          </div>
+          <div>
+            <label for="card-fechamento" class="block text-sm font-medium mb-1">Dia Fechamento</label>
+            <input id="card-fechamento" type="number" min="1" max="31" required value="5" class="glass-input w-full">
+          </div>
+          <div>
+            <label for="card-vencimento" class="block text-sm font-medium mb-1">Dia Vencimento</label>
+            <input id="card-vencimento" type="number" min="1" max="31" required value="12" class="glass-input w-full">
+          </div>
+        </div>
+
+        <div>
+          <label for="card-cor" class="block text-sm font-medium mb-1">Cor do Cartão</label>
+          <input id="card-cor" type="color" value="#6366f1" class="w-full h-11 rounded-xl cursor-pointer bg-transparent border divider-custom">
+        </div>
+
+        <div class="flex justify-end gap-2.5 pt-2">
+          <button type="button" data-close-modal="modal-cartao" class="glass-btn px-4 py-2.5 rounded-xl font-semibold">Cancelar</button>
+          <button type="submit" class="btn-primary px-5 py-2.5 rounded-xl font-semibold">Salvar Cartão</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: CATEGORIA -->
+  <div id="modal-categoria" class="apple-modal-overlay" aria-hidden="true">
+    <div class="apple-modal-panel glass-strong p-5 sm:p-6">
+      <div class="flex items-center justify-between mb-4">
+        <h3 id="modal-categoria-title" class="text-xl font-bold">Nova Categoria</h3>
+        <button type="button" data-close-modal="modal-categoria" class="glass-btn w-10 h-10 rounded-xl flex items-center justify-center">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <form id="form-categoria" class="space-y-4">
+        <input type="hidden" id="cat-id">
+        <div>
+          <label for="cat-nome" class="block text-sm font-medium mb-1">Nome do Objeto Financeiro</label>
+          <input id="cat-nome" type="text" required placeholder="Ex: Energia, Aluguel, Dividendos..." class="glass-input w-full">
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label for="cat-tipo" class="block text-sm font-medium mb-1">Tipo</label>
+            <select id="cat-tipo" class="glass-input w-full">
+              <option value="DESPESA">Saída (Despesa)</option>
+              <option value="RECEITA">Entrada (Receita)</option>
+            </select>
+          </div>
+          <div>
+            <label for="cat-cor" class="block text-sm font-medium mb-1">Cor</label>
+            <input id="cat-cor" type="color" value="#6366f1" class="w-full h-11 rounded-xl cursor-pointer bg-transparent border divider-custom">
+          </div>
+        </div>
+
+        <div>
+          <label for="cat-icone" class="block text-sm font-medium mb-1">Ícone</label>
+          <select id="cat-icone" class="glass-input w-full">
+            <option value="fa-tag">Etiqueta</option>
+            <option value="fa-house">Moradia / Casa</option>
+            <option value="fa-utensils">Alimentação</option>
+            <option value="fa-car">Transporte</option>
+            <option value="fa-heart-pulse">Saúde</option>
+            <option value="fa-gamepad">Lazer</option>
+            <option value="fa-money-bill-wave">Salário / Dinheiro</option>
+            <option value="fa-piggy-bank">Investimento / Poupança</option>
+            <option value="fa-bolt">Energia / Contas</option>
+            <option value="fa-wifi">Internet / Telefone</option>
+            <option value="fa-graduation-cap">Educação</option>
+            <option value="fa-cart-shopping">Compras</option>
+            <option value="fa-repeat">Assinaturas</option>
+            <option value="fa-plane">Viagem</option>
+          </select>
+        </div>
+
+        <div class="flex justify-end gap-2.5 pt-2">
+          <button type="button" data-close-modal="modal-categoria" class="glass-btn px-4 py-2.5 rounded-xl font-semibold">Cancelar</button>
+          <button type="submit" class="btn-primary px-5 py-2.5 rounded-xl font-semibold">Salvar Categoria</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: USUÁRIO (ADMIN) -->
+  <div id="modal-usuario" class="apple-modal-overlay" aria-hidden="true">
+    <div class="apple-modal-panel glass-strong p-5 sm:p-6">
+      <div class="flex items-center justify-between mb-4">
+        <h3 id="modal-usuario-title" class="text-xl font-bold">Novo Usuário</h3>
+        <button type="button" data-close-modal="modal-usuario" class="glass-btn w-10 h-10 rounded-xl flex items-center justify-center">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <form id="form-usuario" class="space-y-4">
+        <input type="hidden" id="usr-id">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label for="usr-nome" class="block text-sm font-medium mb-1">Nome Completo</label>
+            <input id="usr-nome" type="text" required class="glass-input w-full">
+          </div>
+          <div>
+            <label for="usr-username" class="block text-sm font-medium mb-1">Login (sem espaços)</label>
+            <input id="usr-username" type="text" required class="glass-input w-full">
+          </div>
+        </div>
+
+        <div>
+          <label for="usr-email" class="block text-sm font-medium mb-1">E-mail (opcional)</label>
+          <input id="usr-email" type="email" class="glass-input w-full">
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label for="usr-role" class="block text-sm font-medium mb-1">Perfil de Acesso</label>
+            <select id="usr-role" class="glass-input w-full">
+              <option value="USER">Usuário Padrão (USER)</option>
+              <option value="ADMIN">Administrador (ADMIN)</option>
+            </select>
+          </div>
+          <div>
+            <label for="usr-ativo" class="block text-sm font-medium mb-1">Status</label>
+            <select id="usr-ativo" class="glass-input w-full">
+              <option value="true">Ativo</option>
+              <option value="false">Inativo</option>
+            </select>
+          </div>
+        </div>
+
+        <div>
+          <label for="usr-password" class="block text-sm font-medium mb-1">Senha <span id="usr-pass-hint" class="text-muted-custom">(mín. 6 caracteres)</span></label>
+          <input id="usr-password" type="password" minlength="6" placeholder="Digite a senha" class="glass-input w-full">
+        </div>
+
+        <div class="flex justify-end gap-2.5 pt-2">
+          <button type="button" data-close-modal="modal-usuario" class="glass-btn px-4 py-2.5 rounded-xl font-semibold">Cancelar</button>
+          <button type="submit" class="btn-primary px-5 py-2.5 rounded-xl font-semibold">Salvar Usuário</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: PERFIL / TROCAR SENHA -->
+  <div id="modal-profile" class="apple-modal-overlay" aria-hidden="true">
+    <div class="apple-modal-panel glass-strong p-5 sm:p-6">
+      <div class="flex items-center justify-between mb-4">
+        <h3 class="text-xl font-bold">Minha Conta</h3>
+        <button type="button" data-close-modal="modal-profile" class="glass-btn w-10 h-10 rounded-xl flex items-center justify-center">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <form id="form-password" class="space-y-4">
+        <div>
+          <label for="pwd-current" class="block text-sm font-medium mb-1">Senha Atual</label>
+          <input id="pwd-current" type="password" required class="glass-input w-full">
+        </div>
+        <div>
+          <label for="pwd-new" class="block text-sm font-medium mb-1">Nova Senha (mín. 6 caracteres)</label>
+          <input id="pwd-new" type="password" required minlength="6" class="glass-input w-full">
+        </div>
+        <div>
+          <label for="pwd-confirm" class="block text-sm font-medium mb-1">Confirmar Nova Senha</label>
+          <input id="pwd-confirm" type="password" required minlength="6" class="glass-input w-full">
+        </div>
+        <div class="flex justify-end gap-2.5 pt-2">
+          <button type="button" data-close-modal="modal-profile" class="glass-btn px-4 py-2.5 rounded-xl font-semibold">Fechar</button>
+          <button type="submit" class="btn-primary px-5 py-2.5 rounded-xl font-semibold">Atualizar Senha</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: MENU RÁPIDO MOBILE (OPÇÕES ADMIN + PERFIL + SAIR) -->
+  <div id="modal-mobile-menu" class="apple-modal-overlay" aria-hidden="true">
+    <div class="apple-modal-panel glass-strong p-5 space-y-3">
+      <div class="flex items-center justify-between mb-2">
+        <div>
+          <h3 id="mobile-menu-name" class="text-lg font-bold">Usuário</h3>
+          <p id="mobile-menu-role" class="text-sm text-muted-custom">USER</p>
+        </div>
+        <button type="button" data-close-modal="modal-mobile-menu" class="glass-btn w-10 h-10 rounded-xl flex items-center justify-center">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <button type="button" data-mobile-goto="usuarios" class="admin-only hidden glass-btn w-full py-3 px-4 rounded-xl text-left flex items-center gap-3">
+        <i class="fa-solid fa-users-gear w-5 text-indigo-400"></i><span>Gerenciar Usuários</span>
+      </button>
+      <button type="button" data-mobile-goto="auditoria" class="admin-only hidden glass-btn w-full py-3 px-4 rounded-xl text-left flex items-center gap-3">
+        <i class="fa-solid fa-shield-halved w-5 text-cyan-400"></i><span>Auditoria de Logs</span>
+      </button>
+      <button type="button" id="mobile-btn-profile" class="glass-btn w-full py-3 px-4 rounded-xl text-left flex items-center gap-3">
+        <i class="fa-solid fa-key w-5 text-amber-400"></i><span>Alterar Minha Senha</span>
+      </button>
+      <button type="button" id="mobile-btn-logout" class="glass-btn w-full py-3 px-4 rounded-xl text-left flex items-center gap-3 text-rose-500">
+        <i class="fa-solid fa-right-from-bracket w-5"></i><span>Sair do Sistema</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- Scripts Frontend -->
+  <?!= include('Scripts'); ?>
+</body>
+</html>
