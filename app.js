@@ -1,7 +1,11 @@
 //const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbxLfGVRzNbxSnUIR0nYS2Ndcq5iQIRHJ-z6glu9c__Q0OrjbvrsgvJRAVF6GPszkoA/exec';
 const GAS_API_URL = 'tinyurl.com/fincasapro';
-  
-  /* Armazenamento seguro: usa localStorage quando permitido e memória como fallback */
+  /**
+   * URL /exec da sua implantação do Google Apps Script (usada quando rodar no GitHub Pages).
+   */
+  const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbxLfGVRzNbxSnUIR0nYS2Ndcq5iQIRHJ-z6glu9c__Q0OrjbvrsgvJRAVF6GPszkoA/exec';
+
+  /* Armazenamento seguro para tema (fallback em memória caso localStorage seja bloqueado) */
   const memoryStore = {};
   const safeStorage = {
     get(key) {
@@ -28,7 +32,7 @@ const GAS_API_URL = 'tinyurl.com/fincasapro';
   };
 
   const APP_STATE = {
-    token: safeStorage.get('fincasa_token') || '',
+    token: '', // Sessão apenas em memória RAM: todo refresh (F5) limpa tudo e volta ao login
     user: null,
     theme: safeStorage.get('fincasa_theme') || 'dark',
     mesRef: getCurrentMesRef(),
@@ -48,7 +52,6 @@ const GAS_API_URL = 'tinyurl.com/fincasapro';
     }
   };
 
-  /* Garante que nenhum erro JS não tratado deixe o loader preso na tela */
   window.addEventListener('error', function (ev) {
     console.error('Erro global no frontend:', ev.error || ev.message);
     try { hideLoader(); } catch (e) {}
@@ -56,6 +59,59 @@ const GAS_API_URL = 'tinyurl.com/fincasapro';
   window.addEventListener('unhandledrejection', function (ev) {
     console.error('Promise rejeitada:', ev.reason);
     try { hideLoader(); } catch (e) {}
+  });
+
+  /**
+   * Limpa completamente sessão, estado em memória, gráficos e tabelas do DOM.
+   */
+  function clearSessionAndData() {
+    safeStorage.remove('fincasa_token');
+
+    APP_STATE.token = '';
+    APP_STATE.user = null;
+    APP_STATE.scopeUserId = 'ALL';
+    APP_STATE.activeTab = 'dashboard';
+    APP_STATE.dashboard = null;
+    APP_STATE.categorias = [];
+    APP_STATE.cartoes = [];
+    APP_STATE.transacoes = [];
+    APP_STATE.usersList = [];
+    APP_STATE.adminUsers = [];
+    APP_STATE.adminLogs = [];
+
+    ['fluxo', 'categorias', 'cartoes'].forEach((k) => {
+      if (APP_STATE.charts[k]) {
+        try { APP_STATE.charts[k].destroy(); } catch (e) {}
+        APP_STATE.charts[k] = null;
+      }
+    });
+
+    [
+      'dashboard-recent-list',
+      'transacoes-table-body',
+      'cartoes-grid',
+      'categorias-receita-list',
+      'categorias-despesa-list',
+      'usuarios-table-body',
+      'logs-table-body'
+    ].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.innerHTML = '';
+    });
+  }
+
+  /**
+   * Ao atualizar (F5) ou fechar a aba no GitHub Pages, encerra também o token no servidor.
+   */
+  window.addEventListener('pagehide', () => {
+    if (APP_STATE.token && typeof GAS_API_URL !== 'undefined' && navigator.sendBeacon) {
+      try {
+        navigator.sendBeacon(
+          GAS_API_URL,
+          JSON.stringify({ action: 'apiLogout', args: [APP_STATE.token] })
+        );
+      } catch (e) {}
+    }
   });
 
   /* =====================================================================
@@ -104,76 +160,100 @@ const GAS_API_URL = 'tinyurl.com/fincasapro';
   }
 
   function hideLoader() {
-    const loaders = document.querySelectorAll('#global-loader');
-    loaders.forEach((el) => {
+    document.querySelectorAll('#global-loader').forEach((el) => {
       el.hidden = true;
       el.classList.add('opacity-0', 'pointer-events-none', 'hidden');
       el.style.cssText = 'display: none !important; opacity: 0 !important; visibility: hidden !important; pointer-events: none !important; z-index: -1 !important;';
     });
-    console.info('[FinCasa] Loader ocultado.', {
-      qtdLoaders: loaders.length,
-      displays: [...loaders].map((x) => getComputedStyle(x).display)
-    });
   }
 
-  /* Wrapper Promise para google.script.run com timeout e tratamento seguro */
-  function callApi(fnName, ...args) {
-    return new Promise((resolve, reject) => {
-      if (typeof google === 'undefined' || !google.script || !google.script.run) {
-        reject(new Error('Ambiente Google Apps Script não encontrado. Abra o app pela URL /exec da implantação.'));
-        return;
-      }
-
-      let settled = false;
-      const timer = setTimeout(() => {
-        if (!settled) {
-          settled = true;
-          reject(new Error('Tempo limite excedido ao comunicar com o servidor. Tente novamente.'));
-        }
-      }, 25000);
-
-      try {
-        const runner = google.script.run
-          .withSuccessHandler((res) => {
-            if (settled) return;
+  /* Wrapper unificado: google.script.run (no GAS) ou fetch->doPost (no GitHub Pages) */
+  async function callApi(fnName, ...args) {
+    if (typeof google !== 'undefined' && google.script && google.script.run) {
+      return new Promise((resolve, reject) => {
+        let settled = false;
+        const timer = setTimeout(() => {
+          if (!settled) {
             settled = true;
-            clearTimeout(timer);
+            reject(new Error('Tempo limite excedido ao comunicar com o servidor.'));
+          }
+        }, 25000);
 
-            if (res && res.ok) {
-              resolve(res);
-            } else {
-              if (res && res.code === 'AUTH_ERROR') {
-                forceLogoutUi(res.message || 'Sessão expirada.');
+        try {
+          const runner = google.script.run
+            .withSuccessHandler((res) => {
+              if (settled) return;
+              settled = true;
+              clearTimeout(timer);
+              if (res && res.ok) resolve(res);
+              else {
+                if (res && res.code === 'AUTH_ERROR') forceLogoutUi(res.message || 'Sessão expirada.');
+                reject(new Error((res && res.message) || 'Erro na operação.'));
               }
-              reject(new Error((res && res.message) || 'Erro na operação.'));
-            }
-          })
-          .withFailureHandler((err) => {
-            if (settled) return;
+            })
+            .withFailureHandler((err) => {
+              if (settled) return;
+              settled = true;
+              clearTimeout(timer);
+              reject(new Error((err && err.message) || 'Falha de comunicação com o servidor.'));
+            });
+
+          if (typeof runner[fnName] !== 'function') {
             settled = true;
             clearTimeout(timer);
-            reject(new Error((err && err.message) || 'Falha de comunicação com o servidor.'));
-          });
+            reject(new Error(`Função "${fnName}" não encontrada no servidor.`));
+            return;
+          }
 
-        if (typeof runner[fnName] !== 'function') {
-          settled = true;
-          clearTimeout(timer);
-          reject(new Error(`Função do servidor "${fnName}" não encontrada. Verifique se todos os arquivos .gs foram salvos e reimplantados.`));
-          return;
+          runner[fnName](...args);
+        } catch (err) {
+          if (!settled) {
+            settled = true;
+            clearTimeout(timer);
+            reject(new Error((err && err.message) || 'Erro ao chamar o servidor.'));
+          }
         }
+      });
+    }
 
-        runner[fnName](...args);
-      } catch (err) {
-        if (!settled) {
-          settled = true;
-          clearTimeout(timer);
-          reject(new Error((err && err.message) || 'Erro ao chamar o servidor.'));
-        }
+    if (!GAS_API_URL || GAS_API_URL.includes('COLE_SUA_URL')) {
+      throw new Error('Configure a constante GAS_API_URL no topo do arquivo.');
+    }
+
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 25000);
+
+    try {
+      const response = await fetch(GAS_API_URL, {
+        method: 'POST',
+        redirect: 'follow',
+        signal: controller.signal,
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ action: fnName, args: args })
+      });
+
+      if (!response.ok) {
+        throw new Error('Erro HTTP ' + response.status + ' ao conectar ao servidor.');
       }
-    });
+
+      const res = await response.json();
+      if (res && res.ok) return res;
+
+      if (res && res.code === 'AUTH_ERROR') {
+        forceLogoutUi(res.message || 'Sessão expirada.');
+      }
+      throw new Error((res && res.message) || 'Erro na operação.');
+    } catch (err) {
+      if (err.name === 'AbortError') {
+        throw new Error('Tempo limite excedido ao comunicar com o servidor.');
+      }
+      throw err;
+    } finally {
+      clearTimeout(timeoutId);
+    }
   }
 
-  /* SweetAlert2 com fallback nativo caso CDN falhe */
+  /* SweetAlert2 com fallback nativo */
   function swalBaseOptions() {
     return {
       showClass: { popup: 'swal-apple-show' },
@@ -285,31 +365,16 @@ const GAS_API_URL = 'tinyurl.com/fincasapro';
      AUTENTICAÇÃO & INICIALIZAÇÃO
      ===================================================================== */
   async function bootApp() {
-    console.info('[FinCasa] bootApp iniciado. Token salvo?', Boolean(APP_STATE.token));
     try {
+      clearSessionAndData();
       applyTheme(APP_STATE.theme, false);
       bindEvents();
+
       const monthEl = document.getElementById('current-month-label');
       if (monthEl) monthEl.textContent = APP_STATE.mesRef;
 
-      if (APP_STATE.token) {
-        showLoader('Validando sua sessão...');
-        try {
-          const res = await callApi('apiValidateSession', APP_STATE.token);
-          APP_STATE.user = res.data.user;
-          applyTheme(APP_STATE.user.tema || APP_STATE.theme, false);
-          enterAppShell();
-          await loadBootstrapData();
-        } catch (err) {
-          console.warn('[FinCasa] Token inválido, voltando para login:', err.message);
-          forceLogoutUi();
-        }
-      } else {
-        showLoginView();
-        callApi('apiInitApp')
-          .then((r) => console.info('[FinCasa] Backend OK:', r.message))
-          .catch((e) => console.warn('[FinCasa] Check inicial:', e.message));
-      }
+      showLoginView();
+      callApi('apiInitApp').catch((e) => console.warn('[FinCasa] Check inicial:', e.message));
     } catch (err) {
       console.error('[FinCasa] Erro na inicialização:', err);
       showLoginView();
@@ -333,14 +398,6 @@ const GAS_API_URL = 'tinyurl.com/fincasapro';
       login.style.setProperty('opacity', '1', 'important');
       login.style.setProperty('visibility', 'visible', 'important');
     }
-    const rect = login ? login.getBoundingClientRect() : null;
-    console.info('[FinCasa] Tela de login exibida.', {
-      tailwind: typeof tailwind !== 'undefined',
-      swal: typeof Swal !== 'undefined',
-      apex: typeof ApexCharts !== 'undefined',
-      loginW: rect ? rect.width : 0,
-      loginH: rect.height || 0
-    });
   }
 
   function enterAppShell() {
@@ -368,9 +425,7 @@ const GAS_API_URL = 'tinyurl.com/fincasapro';
   }
 
   function forceLogoutUi(msg) {
-    APP_STATE.token = '';
-    APP_STATE.user = null;
-    safeStorage.remove('fincasa_token');
+    clearSessionAndData();
     showLoginView();
     if (msg) alertError(msg, 'Sessão encerrada');
   }
@@ -385,7 +440,6 @@ const GAS_API_URL = 'tinyurl.com/fincasapro';
       const res = await callApi('apiLogin', { username, password });
       APP_STATE.token = res.data.token;
       APP_STATE.user = res.data.user;
-      safeStorage.set('fincasa_token', APP_STATE.token);
       applyTheme(APP_STATE.user.tema || APP_STATE.theme, false);
       document.getElementById('login-password').value = '';
       enterAppShell();
@@ -1394,10 +1448,8 @@ const GAS_API_URL = 'tinyurl.com/fincasapro';
     });
   }
 
-  /* Executa imediatamente se o DOM já estiver pronto, ou aguarda DOMContentLoaded */
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', bootApp);
   } else {
     bootApp();
   }
-
