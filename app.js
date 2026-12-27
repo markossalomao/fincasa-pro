@@ -164,14 +164,22 @@ const GAS_API_URL = 'https://tinyurl.com/financasapro';
   }
 
   /* Wrapper unificado: google.script.run (no GAS) ou fetch->doPost (no GitHub Pages) */
+  /**
+   * Identifica automaticamente em qual ambiente o frontend está rodando.
+   */
+  function isGasEnvironment() {
+    return typeof google !== 'undefined' && google.script && google.script.run;
+  }
+
+  /* Wrapper unificado: google.script.run (Apps Script) ou fetch->doPost (GitHub Pages) */
   async function callApi(fnName, ...args) {
-    if (typeof google !== 'undefined' && google.script && google.script.run) {
+    if (isGasEnvironment()) {
       return new Promise((resolve, reject) => {
         let settled = false;
         const timer = setTimeout(() => {
           if (!settled) {
             settled = true;
-            reject(new Error('Tempo limite excedido ao comunicar com o servidor.'));
+            reject(new Error('Tempo limite excedido ao comunicar com o servidor Apps Script.'));
           }
         }, 25000);
 
@@ -191,7 +199,7 @@ const GAS_API_URL = 'https://tinyurl.com/financasapro';
               if (settled) return;
               settled = true;
               clearTimeout(timer);
-              reject(new Error((err && err.message) || 'Falha de comunicação com o servidor.'));
+              reject(new Error((err && err.message) || 'Falha de comunicação com o servidor Apps Script.'));
             });
 
           if (typeof runner[fnName] !== 'function') {
@@ -212,15 +220,20 @@ const GAS_API_URL = 'https://tinyurl.com/financasapro';
       });
     }
 
-    if (!GAS_API_URL || GAS_API_URL.includes('COLE_SUA_URL')) {
-      throw new Error('Configure a constante GAS_API_URL no topo do arquivo.');
+    // Ambiente externo (GitHub Pages / localhost) -> usa POST na URL /exec
+    const apiUrl = String(GAS_API_URL || '').trim();
+    if (!apiUrl || apiUrl.includes('COLE_SUA_URL')) {
+      throw new Error('Configure a constante GAS_API_URL no topo do arquivo app.js.');
+    }
+    if (apiUrl.endsWith('/dev')) {
+      throw new Error('A constante GAS_API_URL não pode terminar em /dev. Use a URL terminada em /exec.');
     }
 
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 25000);
 
     try {
-      const response = await fetch(GAS_API_URL, {
+      const response = await fetch(apiUrl, {
         method: 'POST',
         redirect: 'follow',
         signal: controller.signal,
@@ -234,8 +247,8 @@ const GAS_API_URL = 'https://tinyurl.com/financasapro';
         res = JSON.parse(rawText);
       } catch (parseErr) {
         throw new Error(
-          'O servidor Google não retornou JSON (HTTP ' + response.status + '). ' +
-          'Verifique se o doPost(e) está publicado em uma Nova versão e se "Quem pode acessar" está como "Qualquer pessoa".'
+          'Servidor Google retornou HTML em vez de JSON (HTTP ' + response.status + '). ' +
+          'Confira se o doPost(e) foi publicado em uma Nova versão e se "Quem pode acessar" está como "Qualquer pessoa".'
         );
       }
 
@@ -251,7 +264,7 @@ const GAS_API_URL = 'https://tinyurl.com/financasapro';
       }
       if (String(err.message).includes('Failed to fetch')) {
         throw new Error(
-          'Bloqueio de conexão/CORS com o Google Apps Script. Confira no Apps Script: (1) Versão: Nova versão publicada, (2) Quem pode acessar: Qualquer pessoa, (3) URL /exec correta em GAS_API_URL.'
+          'Bloqueio CORS/conexão com o Google Apps Script. Verifique: (1) GAS_API_URL termina em /exec, (2) Nova versão publicada, (3) Quem pode acessar = Qualquer pessoa.'
         );
       }
       throw err;
@@ -371,7 +384,29 @@ const GAS_API_URL = 'https://tinyurl.com/financasapro';
   /* =====================================================================
      AUTENTICAÇÃO & INICIALIZAÇÃO
      ===================================================================== */
+  function setLoginEnvStatus(text, type) {
+    const loginCard = document.querySelector('#login-view .glass-card');
+    if (!loginCard) return;
+
+    let badge = document.getElementById('login-env-status');
+    if (!badge) {
+      badge = document.createElement('p');
+      badge.id = 'login-env-status';
+      badge.className = 'text-sm mt-3 text-center font-medium';
+      loginCard.appendChild(badge);
+    }
+
+    const colors = {
+      loading: 'text-amber-400',
+      ok: 'text-emerald-500',
+      error: 'text-rose-500'
+    };
+    badge.className = 'text-sm mt-3 text-center font-medium ' + (colors[type] || 'text-muted-custom');
+    badge.textContent = text;
+  }
+
   async function bootApp() {
+    const envLabel = isGasEnvironment() ? 'Google Apps Script' : 'GitHub Pages → API GAS';
     try {
       clearSessionAndData();
       applyTheme(APP_STATE.theme, false);
@@ -381,7 +416,16 @@ const GAS_API_URL = 'https://tinyurl.com/financasapro';
       if (monthEl) monthEl.textContent = APP_STATE.mesRef;
 
       showLoginView();
-      callApi('apiInitApp').catch((e) => console.warn('[FinCasa] Check inicial:', e.message));
+      setLoginEnvStatus(`Conectando ao servidor (${envLabel})...`, 'loading');
+
+      callApi('apiInitApp')
+        .then(() => {
+          setLoginEnvStatus(`Servidor conectado • ${envLabel}`, 'ok');
+        })
+        .catch((e) => {
+          console.warn('[FinCasa] Check inicial:', e.message);
+          setLoginEnvStatus(`Falha (${envLabel}): ${e.message}`, 'error');
+        });
     } catch (err) {
       console.error('[FinCasa] Erro na inicialização:', err);
       showLoginView();
