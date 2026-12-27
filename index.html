@@ -131,6 +131,9 @@
           <button type="button" data-tab="transacoes" class="nav-item w-full flex items-center gap-3 px-4 py-3 rounded-2xl text-sm">
             <i class="fa-solid fa-arrow-right-arrow-left w-5"></i><span>Lançamentos</span>
           </button>
+           <button type="button" data-tab="horas" class="nav-item w-full flex items-center gap-3 px-4 py-3 rounded-2xl text-sm">
+            <i class="fa-solid fa-clock w-5"></i><span>Horas Extras</span>
+          </button>
           <button type="button" data-tab="cartoes" class="nav-item w-full flex items-center gap-3 px-4 py-3 rounded-2xl text-sm">
             <i class="fa-solid fa-credit-card w-5"></i><span>Cartões</span>
           </button>
@@ -189,6 +192,10 @@
           </div>
 
           <div class="flex items-center flex-wrap gap-2">
+           <span id="heartbeat-badge" class="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl glass-btn text-sm text-emerald-500" title="Sincronização automática (Heartbeat)">
+              <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+              <span id="heartbeat-text">Ao vivo</span>
+            </span>
             <!-- Seletor de Mês/Ano -->
             <div class="flex items-center glass-btn rounded-xl overflow-hidden">
               <button type="button" id="btn-prev-month" class="px-3 py-2 hover:bg-indigo-500/15" title="Mês anterior">
@@ -351,6 +358,56 @@
           </div>
         </section>
 
+        <!-- ABA: HORAS EXTRAS -->
+        <section id="tab-horas" class="tab-view space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <p class="text-sm text-muted-custom">Contabilize suas horas extras com reflexo automático nas entradas e gráficos.</p>
+            <button type="button" id="btn-new-hora" class="btn-primary px-4 py-2.5 rounded-xl text-sm font-semibold flex items-center gap-2">
+              <i class="fa-solid fa-clock"></i><span>Registrar Hora Extra</span>
+            </button>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
+            <div class="glass-card p-4">
+              <span class="text-sm text-muted-custom">Total de Horas (Mês)</span>
+              <div id="he-kpi-horas" class="text-2xl font-bold mt-1 text-indigo-400">0h 00min</div>
+            </div>
+            <div class="glass-card p-4">
+              <span class="text-sm text-muted-custom">Valor Total (Mês)</span>
+              <div id="he-kpi-total" class="text-2xl font-bold mt-1 text-emerald-500">R$ 0,00</div>
+            </div>
+            <div class="glass-card p-4">
+              <span class="text-sm text-muted-custom">Já Recebido</span>
+              <div id="he-kpi-pago" class="text-2xl font-bold mt-1 text-teal-400">R$ 0,00</div>
+            </div>
+            <div class="glass-card p-4">
+              <span class="text-sm text-muted-custom">A Receber (Pendente)</span>
+              <div id="he-kpi-pendente" class="text-2xl font-bold mt-1 text-amber-500">R$ 0,00</div>
+            </div>
+          </div>
+
+          <div class="glass-card overflow-hidden">
+            <div class="overflow-x-auto">
+              <table class="w-full text-left border-collapse">
+                <thead>
+                  <tr class="border-b divider-custom text-sm text-muted-custom">
+                    <th class="p-3.5 font-semibold">#</th>
+                    <th class="p-3.5 font-semibold">Descrição</th>
+                    <th class="p-3.5 font-semibold">Entrada</th>
+                    <th class="p-3.5 font-semibold">Saída</th>
+                    <th class="p-3.5 font-semibold">Duração</th>
+                    <th class="p-3.5 font-semibold text-right">Valor/Hora</th>
+                    <th class="p-3.5 font-semibold text-right">Total</th>
+                    <th class="p-3.5 font-semibold text-center">Status</th>
+                    <th class="p-3.5 font-semibold text-right">Ações</th>
+                  </tr>
+                </thead>
+                <tbody id="horas-table-body" class="divide-y divider-custom text-sm"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
         <!-- ABA: CARTÕES DE CRÉDITO -->
         <section id="tab-cartoes" class="tab-view space-y-4">
           <div class="flex flex-wrap items-center justify-between gap-3">
@@ -471,6 +528,9 @@
       <button type="button" data-tab="categorias" class="nav-item flex-1 py-2 px-1 rounded-xl flex flex-col items-center gap-0.5 text-sm">
         <i class="fa-solid fa-tags text-base"></i><span>Tipos</span>
       </button>
+      <button type="button" data-tab="horas" class="nav-item flex-1 py-2 px-1 rounded-xl flex flex-col items-center gap-0.5 text-sm">
+        <i class="fa-solid fa-clock text-base"></i><span>Horas</span>
+      </button>
     </nav>
   </div>
 
@@ -556,6 +616,76 @@
           <button type="button" data-close-modal="modal-transacao" class="glass-btn px-4 py-2.5 rounded-xl font-semibold">Cancelar</button>
           <button type="submit" class="btn-primary px-5 py-2.5 rounded-xl font-semibold flex items-center gap-2">
             <i class="fa-solid fa-check"></i><span>Salvar</span>
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: HORA EXTRA -->
+  <div id="modal-hora-extra" class="apple-modal-overlay" aria-hidden="true">
+    <div class="apple-modal-panel glass-strong p-5 sm:p-6">
+      <div class="flex items-center justify-between mb-4">
+        <h3 id="modal-he-title" class="text-xl font-bold">Registrar Hora Extra</h3>
+        <button type="button" data-close-modal="modal-hora-extra" class="glass-btn w-10 h-10 rounded-xl flex items-center justify-center">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <form id="form-hora-extra" class="space-y-4">
+        <input type="hidden" id="he-id">
+
+        <div>
+          <label for="he-descricao" class="block text-sm font-medium mb-1">Descrição</label>
+          <input id="he-descricao" type="text" required value="Hora Extra" placeholder="Ex: Plantão, Projeto..." class="glass-input w-full">
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label for="he-entrada" class="block text-sm font-medium mb-1">Data e Hora de Entrada</label>
+            <input id="he-entrada" type="datetime-local" required class="glass-input w-full">
+          </div>
+          <div>
+            <label for="he-saida" class="block text-sm font-medium mb-1">Data e Hora de Saída</label>
+            <input id="he-saida" type="datetime-local" required class="glass-input w-full">
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label for="he-valor-hora" class="block text-sm font-medium mb-1">Valor da Hora (R$)</label>
+            <input id="he-valor-hora" type="number" step="0.01" min="0.01" required placeholder="Ex: 45.00" class="glass-input w-full">
+          </div>
+          <div>
+            <label for="he-status" class="block text-sm font-medium mb-1">Status de Recebimento</label>
+            <select id="he-status" class="glass-input w-full">
+              <option value="PENDENTE">Pendente (A receber)</option>
+              <option value="PAGO">Recebido (Pago)</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Preview dinâmico em tempo real -->
+        <div class="glass-card p-3.5 flex flex-wrap items-center justify-between gap-2 border divider-custom">
+          <div>
+            <div class="text-sm text-muted-custom">Duração calculada</div>
+            <div id="he-preview-duracao" class="text-base font-bold text-indigo-400">0h 00min</div>
+          </div>
+          <div class="text-right">
+            <div class="text-sm text-muted-custom">Valor total estimado</div>
+            <div id="he-preview-total" class="text-lg font-bold text-emerald-500">R$ 0,00</div>
+          </div>
+        </div>
+
+        <div>
+          <label for="he-obs" class="block text-sm font-medium mb-1">Observação (opcional)</label>
+          <textarea id="he-obs" rows="2" placeholder="Detalhes do turno..." class="glass-input w-full"></textarea>
+        </div>
+
+        <div class="flex justify-end gap-2.5 pt-2">
+          <button type="button" data-close-modal="modal-hora-extra" class="glass-btn px-4 py-2.5 rounded-xl font-semibold">Cancelar</button>
+          <button type="submit" class="btn-primary px-5 py-2.5 rounded-xl font-semibold flex items-center gap-2">
+            <i class="fa-solid fa-check"></i><span>Salvar Hora Extra</span>
           </button>
         </div>
       </form>
