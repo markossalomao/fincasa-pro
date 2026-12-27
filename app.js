@@ -66,9 +66,31 @@ const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbxLfGVRzNbxSnUIR0nY
     APP_STATE.heartbeatTimer = setInterval(runHeartbeatTick, 30000); // A cada 30 segundos
   }
 
+  /**
+   * Atualiza automaticamente TODOS os módulos da interface após qualquer operação ou Heartbeat.
+   */
+  async function refreshAllInterfaceData(targetMesRef) {
+    if (targetMesRef && /^\d{2}\/\d{4}$/.test(targetMesRef) && targetMesRef !== APP_STATE.mesRef) {
+      APP_STATE.mesRef = targetMesRef;
+    }
+
+    const tasks = [loadBootstrapData(false)];
+    if (APP_STATE.user && APP_STATE.user.role === 'ADMIN') {
+      tasks.push(loadAdminUsers(false));
+      tasks.push(loadAdminLogs(false));
+    }
+    await Promise.all(tasks);
+
+    const hbTxt = document.getElementById('heartbeat-text');
+    if (hbTxt) {
+      const d = new Date();
+      const hhmmss = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`;
+      hbTxt.textContent = 'Ao vivo • ' + hhmmss;
+    }
+  }
+
   async function runHeartbeatTick() {
     if (!APP_STATE.token || document.visibilityState !== 'visible') return;
-    // Evita recarregar enquanto um modal de edição estiver aberto
     const modalOpen = Boolean(document.querySelector('.apple-modal-overlay.is-open'));
     try {
       const res = await callApi('apiHeartbeat', APP_STATE.token, { revision: APP_STATE.dataRevision });
@@ -78,9 +100,7 @@ const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbxLfGVRzNbxSnUIR0nY
         hbTxt.textContent = 'Ao vivo • ' + d.serverTime.slice(11, 19);
       }
       if (d.changed && !modalOpen) {
-        await loadBootstrapData(false);
-        if (APP_STATE.activeTab === 'usuarios') await loadAdminUsers(false);
-        if (APP_STATE.activeTab === 'auditoria') await loadAdminLogs(false);
+        await refreshAllInterfaceData();
       }
     } catch (e) {
       console.warn('[Heartbeat]', e.message);
@@ -854,25 +874,55 @@ const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbxLfGVRzNbxSnUIR0nY
     openModal('modal-hora-extra');
   }
 
+  /* =====================================================================
+     HORAS EXTRAS (COM CONFIRMAÇÃO SWAL + ROLLBACK + REFRESH TOTAL)
+     ===================================================================== */
   async function handleSaveHoraExtra(e) {
     e.preventDefault();
     const id = Number(document.getElementById('he-id').value || 0);
-    const payload = {
-      id: id || undefined,
-      descricao: document.getElementById('he-descricao').value.trim(),
-      entradaIso: document.getElementById('he-entrada').value,
-      saidaIso: document.getElementById('he-saida').value,
-      valorHora: Number(document.getElementById('he-valor-hora').value),
-      status: document.getElementById('he-status').value,
-      observacao: document.getElementById('he-obs').value.trim()
-    };
+    const descricao = document.getElementById('he-descricao').value.trim() || 'Hora Extra';
+    const entradaIso = document.getElementById('he-entrada').value;
+    const saidaIso = document.getElementById('he-saida').value;
+    const valorHora = Number(document.getElementById('he-valor-hora').value);
+    const status = document.getElementById('he-status').value;
+    const observacao = document.getElementById('he-obs').value.trim();
+
+    const diffMin = Math.round((new Date(saidaIso).getTime() - new Date(entradaIso).getTime()) / 60000);
+    if (isNaN(diffMin) || diffMin <= 0) {
+      alertError('A data e hora de saída devem ser maiores que a de entrada.');
+      return;
+    }
+
+    const durTxt = `${Math.floor(diffMin / 60)}h ${String(diffMin % 60).padStart(2, '0')}min`;
+    const estTotal = (diffMin / 60) * valorHora;
+
+    const conf = await askConfirm({
+      icon: 'question',
+      title: id > 0 ? 'Confirmar atualização da Hora Extra?' : 'Confirmar registro de Hora Extra?',
+      html: `<strong>${escapeHtml(descricao)}</strong><br>` +
+            `Duração: <strong>${durTxt}</strong> × ${formatMoney(valorHora)}/h<br>` +
+            `Total a contabilizar: <strong class="text-emerald-500">${formatMoney(estTotal)}</strong><br>` +
+            `Status: <strong>${status === 'PAGO' ? 'Recebido (Pago)' : 'Pendente'}</strong>`,
+      showCancelButton: true,
+      confirmButtonText: id > 0 ? 'Sim, atualizar' : 'Sim, registrar',
+      cancelButtonText: 'Revisar'
+    });
+    if (!conf.isConfirmed) return;
 
     try {
       showLoader('Contabilizando hora extra...');
-      const res = await callApi('apiSaveHoraExtra', APP_STATE.token, payload);
+      const res = await callApi('apiSaveHoraExtra', APP_STATE.token, {
+        id: id || undefined,
+        descricao,
+        entradaIso,
+        saidaIso,
+        valorHora,
+        status,
+        observacao
+      });
       closeModal('modal-hora-extra');
+      await refreshAllInterfaceData(res.data && res.data.mesRef);
       toastSuccess(res.message);
-      await loadBootstrapData();
     } catch (err) {
       alertError(err.message);
     } finally {
@@ -881,11 +931,31 @@ const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbxLfGVRzNbxSnUIR0nY
   }
 
   async function toggleHoraExtraStatus(id) {
+    const h = APP_STATE.horasExtras.find((x) => x.id === id);
+    if (!h) return;
+
+    const isPaid = h.status === 'PAGO';
+    const conf = await askConfirm({
+      icon: isPaid ? 'warning' : 'question',
+      title: isPaid ? 'Estornar Hora Extra para Pendente?' : 'Confirmar pagamento da Hora Extra?',
+      html: isPaid
+        ? `<strong>${escapeHtml(h.descricao)}</strong> (${escapeHtml(h.duracaoTexto)} • ${formatMoney(h.valorTotal)})<br><br>` +
+          `Isso fará o <strong>rollback completo</strong>: a entrada financeira vinculada voltará para <strong>Pendente</strong> e será abatida do Saldo Realizado.`
+        : `<strong>${escapeHtml(h.descricao)}</strong> (${escapeHtml(h.duracaoTexto)})<br>` +
+          `Valor: <strong class="text-emerald-500">${formatMoney(h.valorTotal)}</strong><br><br>` +
+          `Isso marcará esta hora extra e a entrada vinculada como <strong>Recebidas (Pagas)</strong>.`,
+      showCancelButton: true,
+      confirmButtonColor: isPaid ? '#f59e0b' : '#10b981',
+      confirmButtonText: isPaid ? 'Sim, estornar (Rollback)' : 'Sim, confirmar recebimento',
+      cancelButtonText: 'Cancelar'
+    });
+    if (!conf.isConfirmed) return;
+
     try {
-      showLoader('Atualizando status...');
+      showLoader(isPaid ? 'Executando rollback...' : 'Confirmando recebimento...');
       const res = await callApi('apiToggleStatusHoraExtra', APP_STATE.token, id);
+      await refreshAllInterfaceData();
       toastSuccess(res.message);
-      await loadBootstrapData();
     } catch (err) {
       alertError(err.message);
     } finally {
@@ -900,7 +970,8 @@ const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbxLfGVRzNbxSnUIR0nY
     const conf = await askConfirm({
       icon: 'warning',
       title: 'Excluir hora extra?',
-      text: `Remover "${h.descricao}" (${h.duracaoTexto} = ${formatMoney(h.valorTotal)}) e a entrada financeira vinculada?`,
+      html: `Remover <strong>${escapeHtml(h.descricao)}</strong> (${escapeHtml(h.duracaoTexto)} = ${formatMoney(h.valorTotal)})?<br>` +
+            `A receita vinculada nos Lançamentos também será removida.`,
       showCancelButton: true,
       confirmButtonColor: '#e11d48',
       confirmButtonText: 'Sim, excluir',
@@ -911,14 +982,15 @@ const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbxLfGVRzNbxSnUIR0nY
     try {
       showLoader('Excluindo...');
       const res = await callApi('apiDeleteHoraExtra', APP_STATE.token, id);
+      await refreshAllInterfaceData();
       toastSuccess(res.message);
-      await loadBootstrapData();
     } catch (err) {
       alertError(err.message);
     } finally {
       hideLoader();
     }
   }
+
 
   /* =====================================================================
      LANÇAMENTOS (ENTRADAS E SAÍDAS)
@@ -1049,6 +1121,9 @@ const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbxLfGVRzNbxSnUIR0nY
     openModal('modal-transacao');
   }
 
+  /* =====================================================================
+     LANÇAMENTOS (CONFIRMAÇÃO + ROLLBACK + REFRESH TOTAL)
+     ===================================================================== */
   async function handleSaveTransacao(e) {
     e.preventDefault();
     const id = Number(document.getElementById('tr-id').value || 0);
@@ -1066,12 +1141,24 @@ const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbxLfGVRzNbxSnUIR0nY
       observacao: document.getElementById('tr-obs').value.trim()
     };
 
+    const conf = await askConfirm({
+      icon: 'question',
+      title: id > 0 ? 'Confirmar alteração do lançamento?' : 'Confirmar novo lançamento?',
+      html: `<strong>${escapeHtml(payload.descricao)}</strong><br>` +
+            `Tipo: <strong>${payload.tipo === 'RECEITA' ? 'Entrada' : 'Saída'}</strong> • Valor: <strong>${formatMoney(payload.valor)}</strong>` +
+            (payload.parcelas > 1 ? `<br>Parcelamento: <strong>${payload.parcelas}x</strong>` : ''),
+      showCancelButton: true,
+      confirmButtonText: 'Sim, salvar',
+      cancelButtonText: 'Cancelar'
+    });
+    if (!conf.isConfirmed) return;
+
     try {
       showLoader('Salvando lançamento...');
       const res = await callApi('apiSaveTransacao', APP_STATE.token, payload);
       closeModal('modal-transacao');
+      await refreshAllInterfaceData(res.data && res.data.mesRef);
       toastSuccess(res.message);
-      await loadBootstrapData();
     } catch (err) {
       alertError(err.message);
     } finally {
@@ -1080,11 +1167,34 @@ const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbxLfGVRzNbxSnUIR0nY
   }
 
   async function toggleTransStatus(id) {
+    const t = APP_STATE.transacoes.find((x) => x.id === id);
+    if (!t) return;
+
+    const isPaid = t.status === 'PAGO';
+    const isRec = t.tipo === 'RECEITA';
+    const verb = isRec ? 'Recebido' : 'Pago';
+
+    const conf = await askConfirm({
+      icon: isPaid ? 'warning' : 'question',
+      title: isPaid ? `Estornar "${t.descricao}" para Pendente?` : `Confirmar como ${verb}?`,
+      html: isPaid
+        ? `Valor: <strong>${formatMoney(t.valor)}</strong><br><br>` +
+          `O <strong>rollback</strong> voltará o status para <strong>Pendente</strong>, atualizará o Saldo Realizado` +
+          (t.cartaoNome ? `, recomporá o limite utilizado no cartão <strong>${escapeHtml(t.cartaoNome)}</strong>` : '') +
+          ` e sincronizará eventual Hora Extra vinculada.`
+        : `Confirmar ${isRec ? 'recebimento' : 'pagamento'} de <strong>${escapeHtml(t.descricao)}</strong> (${formatMoney(t.valor)})?`,
+      showCancelButton: true,
+      confirmButtonColor: isPaid ? '#f59e0b' : '#10b981',
+      confirmButtonText: isPaid ? 'Sim, estornar (Rollback)' : `Sim, marcar como ${verb}`,
+      cancelButtonText: 'Cancelar'
+    });
+    if (!conf.isConfirmed) return;
+
     try {
-      showLoader('Atualizando status...');
+      showLoader(isPaid ? 'Executando rollback...' : 'Atualizando status...');
       const res = await callApi('apiToggleStatusTransacao', APP_STATE.token, id);
+      await refreshAllInterfaceData();
       toastSuccess(res.message);
-      await loadBootstrapData();
     } catch (err) {
       alertError(err.message);
     } finally {
@@ -1127,8 +1237,8 @@ const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbxLfGVRzNbxSnUIR0nY
     try {
       showLoader('Excluindo...');
       const res = await callApi('apiDeleteTransacao', APP_STATE.token, { id, deleteGroup });
+      await refreshAllInterfaceData();
       toastSuccess(res.message);
-      await loadBootstrapData();
     } catch (err) {
       alertError(err.message);
     } finally {
@@ -1221,6 +1331,9 @@ const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbxLfGVRzNbxSnUIR0nY
     openModal('modal-cartao');
   }
 
+   /* =====================================================================
+     CARTÕES, CATEGORIAS E USUÁRIOS (CONFIRMAÇÃO + REFRESH TOTAL)
+     ===================================================================== */
   async function handleSaveCard(e) {
     e.preventDefault();
     const id = Number(document.getElementById('card-id').value || 0);
@@ -1234,12 +1347,22 @@ const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbxLfGVRzNbxSnUIR0nY
       cor: document.getElementById('card-cor').value
     };
 
+    const conf = await askConfirm({
+      icon: 'question',
+      title: id > 0 ? 'Salvar alterações do cartão?' : 'Cadastrar novo cartão?',
+      html: `<strong>${escapeHtml(payload.nome)}</strong> (${escapeHtml(payload.bandeira)})<br>Limite: <strong>${formatMoney(payload.limite)}</strong>`,
+      showCancelButton: true,
+      confirmButtonText: 'Confirmar',
+      cancelButtonText: 'Cancelar'
+    });
+    if (!conf.isConfirmed) return;
+
     try {
       showLoader('Salvando cartão...');
       const res = await callApi('apiSaveCartao', APP_STATE.token, payload);
       closeModal('modal-cartao');
+      await refreshAllInterfaceData();
       toastSuccess(res.message);
-      await loadBootstrapData();
     } catch (err) {
       alertError(err.message);
     } finally {
@@ -1256,6 +1379,7 @@ const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbxLfGVRzNbxSnUIR0nY
       title: `Pagar fatura de ${c.nome}?`,
       html: `Valor em aberto em <strong>${APP_STATE.mesRef}</strong>:<br><strong class="text-xl">${formatMoney(c.faturaAberta)}</strong>`,
       showCancelButton: true,
+      confirmButtonColor: '#10b981',
       confirmButtonText: 'Confirmar Pagamento',
       cancelButtonText: 'Cancelar'
     });
@@ -1264,8 +1388,8 @@ const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbxLfGVRzNbxSnUIR0nY
     try {
       showLoader('Baixando fatura...');
       const res = await callApi('apiPagarFaturaCartao', APP_STATE.token, { cartaoId: cardId, mesRef: APP_STATE.mesRef });
+      await refreshAllInterfaceData();
       toastSuccess(res.message);
-      await loadBootstrapData();
     } catch (err) {
       alertError(err.message);
     } finally {
@@ -1290,8 +1414,8 @@ const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbxLfGVRzNbxSnUIR0nY
     try {
       showLoader('Removendo cartão...');
       const res = await callApi('apiDeleteCartao', APP_STATE.token, cardId);
+      await refreshAllInterfaceData();
       toastSuccess(res.message);
-      await loadBootstrapData();
     } catch (err) {
       alertError(err.message);
     } finally {
@@ -1363,12 +1487,22 @@ const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbxLfGVRzNbxSnUIR0nY
       icone: document.getElementById('cat-icone').value
     };
 
+    const conf = await askConfirm({
+      icon: 'question',
+      title: id > 0 ? 'Atualizar categoria?' : 'Cadastrar nova categoria?',
+      html: `<strong>${escapeHtml(payload.nome)}</strong> (${payload.tipo === 'RECEITA' ? 'Entrada' : 'Saída'})`,
+      showCancelButton: true,
+      confirmButtonText: 'Confirmar',
+      cancelButtonText: 'Cancelar'
+    });
+    if (!conf.isConfirmed) return;
+
     try {
       showLoader('Salvando categoria...');
       const res = await callApi('apiSaveCategoria', APP_STATE.token, payload);
       closeModal('modal-categoria');
+      await refreshAllInterfaceData();
       toastSuccess(res.message);
-      await loadBootstrapData();
     } catch (err) {
       alertError(err.message);
     } finally {
@@ -1393,8 +1527,8 @@ const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbxLfGVRzNbxSnUIR0nY
     try {
       showLoader('Removendo categoria...');
       const res = await callApi('apiDeleteCategoria', APP_STATE.token, id);
+      await refreshAllInterfaceData();
       toastSuccess(res.message);
-      await loadBootstrapData();
     } catch (err) {
       alertError(err.message);
     } finally {
@@ -1477,13 +1611,22 @@ const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbxLfGVRzNbxSnUIR0nY
       password: document.getElementById('usr-password').value
     };
 
+    const conf = await askConfirm({
+      icon: 'question',
+      title: id > 0 ? 'Confirmar atualização do usuário?' : 'Confirmar criação do usuário?',
+      html: `<strong>${escapeHtml(payload.nome)}</strong> (${escapeHtml(payload.username)})<br>Perfil: <strong>${payload.role}</strong>`,
+      showCancelButton: true,
+      confirmButtonText: 'Confirmar',
+      cancelButtonText: 'Cancelar'
+    });
+    if (!conf.isConfirmed) return;
+
     try {
       showLoader('Salvando usuário...');
       const res = await callApi('apiAdminSaveUser', APP_STATE.token, payload);
       closeModal('modal-usuario');
+      await refreshAllInterfaceData();
       toastSuccess(res.message);
-      await loadAdminUsers();
-      await loadBootstrapData();
     } catch (err) {
       alertError(err.message);
     } finally {
@@ -1492,11 +1635,27 @@ const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbxLfGVRzNbxSnUIR0nY
   }
 
   async function toggleAdminUserStatus(userId) {
+    const u = APP_STATE.adminUsers.find((x) => x.id === userId);
+    if (!u) return;
+
+    const conf = await askConfirm({
+      icon: u.ativo ? 'warning' : 'question',
+      title: u.ativo ? `Desativar usuário "${u.username}"?` : `Reativar usuário "${u.username}"?`,
+      text: u.ativo
+        ? 'O usuário perderá acesso imediato ao sistema.'
+        : 'O usuário voltará a ter permissão de login.',
+      showCancelButton: true,
+      confirmButtonColor: u.ativo ? '#e11d48' : '#10b981',
+      confirmButtonText: u.ativo ? 'Sim, desativar' : 'Sim, ativar',
+      cancelButtonText: 'Cancelar'
+    });
+    if (!conf.isConfirmed) return;
+
     try {
       showLoader('Atualizando status...');
       const res = await callApi('apiAdminToggleUserStatus', APP_STATE.token, userId);
+      await refreshAllInterfaceData();
       toastSuccess(res.message);
-      await loadAdminUsers();
     } catch (err) {
       alertError(err.message);
     } finally {
