@@ -235,6 +235,8 @@ const GAS_API_URL = 'https://tinyurl.com/financasapro';
     try {
       const response = await fetch(apiUrl, {
         method: 'POST',
+        mode: 'cors',
+        credentials: 'omit',
         redirect: 'follow',
         signal: controller.signal,
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
