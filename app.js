@@ -1,12 +1,14 @@
 /**
+  * const GAS_API_URL = 'https://tinyurl.com/financasapro';
+*/
+
+/**
  * =========================================================================
  * app.js — FinCasa Pro (GitHub Pages)
  * =========================================================================
  */
-const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbxLfGVRzNbxSnUIR0nYS2Ndcq5iQIRHJ-z6glu9c__Q0OrjbvrsgvJRAVF6GPszkoA/exec';
-/**
-  * const GAS_API_URL = 'https://tinyurl.com/financasapro';
-*/
+
+  const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbxLfGVRzNbxSnUIR0nYS2Ndcq5iQIRHJ-z6glu9c__Q0OrjbvrsgvJRAVF6GPszkoA/exec';
 
   const memoryStore = {};
   const safeStorage = {
