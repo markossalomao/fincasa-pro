@@ -1,76 +1,106 @@
 const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbxLfGVRzNbxSnUIR0nYS2Ndcq5iQIRHJ-z6glu9c__Q0OrjbvrsgvJRAVF6GPszkoA/exec';
 //const GAS_API_URL = 'https://tinyurl.com/financasapro';
 
-  /* Armazenamento seguro para tema (fallback em memória caso localStorage seja bloqueado) */
+<!--
+  =========================================================================
+  Scripts.html / app.js — Versão Completa (Horas Extras + Heartbeat)
+  =========================================================================
+-->
+
   const memoryStore = {};
   const safeStorage = {
     get(key) {
-      try {
-        return window.localStorage.getItem(key);
-      } catch (e) {
-        return Object.prototype.hasOwnProperty.call(memoryStore, key) ? memoryStore[key] : null;
-      }
+      try { return window.localStorage.getItem(key); }
+      catch (e) { return Object.prototype.hasOwnProperty.call(memoryStore, key) ? memoryStore[key] : null; }
     },
     set(key, val) {
-      try {
-        window.localStorage.setItem(key, val);
-      } catch (e) {
-        memoryStore[key] = String(val);
-      }
+      try { window.localStorage.setItem(key, val); }
+      catch (e) { memoryStore[key] = String(val); }
     },
     remove(key) {
-      try {
-        window.localStorage.removeItem(key);
-      } catch (e) {
-        delete memoryStore[key];
-      }
+      try { window.localStorage.removeItem(key); }
+      catch (e) { delete memoryStore[key]; }
     }
   };
 
   const APP_STATE = {
-    token: '', // Sessão apenas em memória RAM: todo refresh (F5) limpa tudo e volta ao login
+    token: '',
     user: null,
     theme: safeStorage.get('fincasa_theme') || 'dark',
     mesRef: getCurrentMesRef(),
     scopeUserId: 'ALL',
     activeTab: 'dashboard',
+    dataRevision: '',
+    heartbeatTimer: null,
     dashboard: null,
     categorias: [],
     cartoes: [],
     transacoes: [],
+    horasExtras: [],
+    horasExtrasResumo: null,
     usersList: [],
     adminUsers: [],
     adminLogs: [],
-    charts: {
-      fluxo: null,
-      categorias: null,
-      cartoes: null
-    }
+    charts: { fluxo: null, categorias: null, cartoes: null }
   };
 
-  window.addEventListener('error', function (ev) {
+  window.addEventListener('error', (ev) => {
     console.error('Erro global no frontend:', ev.error || ev.message);
     try { hideLoader(); } catch (e) {}
   });
-  window.addEventListener('unhandledrejection', function (ev) {
+  window.addEventListener('unhandledrejection', (ev) => {
     console.error('Promise rejeitada:', ev.reason);
     try { hideLoader(); } catch (e) {}
   });
 
-  /**
-   * Limpa completamente sessão, estado em memória, gráficos e tabelas do DOM.
-   */
+  function stopHeartbeat() {
+    if (APP_STATE.heartbeatTimer) {
+      clearInterval(APP_STATE.heartbeatTimer);
+      APP_STATE.heartbeatTimer = null;
+    }
+  }
+
+  function startHeartbeat() {
+    stopHeartbeat();
+    APP_STATE.heartbeatTimer = setInterval(runHeartbeatTick, 30000); // A cada 30 segundos
+  }
+
+  async function runHeartbeatTick() {
+    if (!APP_STATE.token || document.visibilityState !== 'visible') return;
+    // Evita recarregar enquanto um modal de edição estiver aberto
+    const modalOpen = Boolean(document.querySelector('.apple-modal-overlay.is-open'));
+    try {
+      const res = await callApi('apiHeartbeat', APP_STATE.token, { revision: APP_STATE.dataRevision });
+      const d = res.data || {};
+      const hbTxt = document.getElementById('heartbeat-text');
+      if (hbTxt && d.serverTime) {
+        hbTxt.textContent = 'Ao vivo • ' + d.serverTime.slice(11, 19);
+      }
+      if (d.changed && !modalOpen) {
+        await loadBootstrapData(false);
+        if (APP_STATE.activeTab === 'usuarios') await loadAdminUsers(false);
+        if (APP_STATE.activeTab === 'auditoria') await loadAdminLogs(false);
+      }
+    } catch (e) {
+      console.warn('[Heartbeat]', e.message);
+    }
+  }
+
   function clearSessionAndData() {
+    stopHeartbeat();
     safeStorage.remove('fincasa_token');
 
     APP_STATE.token = '';
     APP_STATE.user = null;
     APP_STATE.scopeUserId = 'ALL';
     APP_STATE.activeTab = 'dashboard';
+    APP_STATE.dataRevision = '';
     APP_STATE.dashboard = null;
     APP_STATE.categorias = [];
     APP_STATE.cartoes = [];
     APP_STATE.transacoes = [];
+    APP_STATE.horasExtras = [];
+    APP_STATE.horasExtrasResumo = null;
     APP_STATE.usersList = [];
     APP_STATE.adminUsers = [];
     APP_STATE.adminLogs = [];
@@ -85,6 +115,7 @@ const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbxLfGVRzNbxSnUIR0nY
     [
       'dashboard-recent-list',
       'transacoes-table-body',
+      'horas-table-body',
       'cartoes-grid',
       'categorias-receita-list',
       'categorias-despesa-list',
@@ -96,11 +127,8 @@ const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbxLfGVRzNbxSnUIR0nY
     });
   }
 
-  /**
-   * Ao atualizar (F5) ou fechar a aba no GitHub Pages, encerra também o token no servidor.
-   */
   window.addEventListener('pagehide', () => {
-    if (APP_STATE.token && typeof GAS_API_URL !== 'undefined' && navigator.sendBeacon) {
+    if (APP_STATE.token && !isGasEnvironment() && navigator.sendBeacon) {
       try {
         navigator.sendBeacon(
           GAS_API_URL,
@@ -126,10 +154,12 @@ const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbxLfGVRzNbxSnUIR0nY
 
   function getTodayIso() {
     const d = new Date();
-    const y = d.getFullYear();
-    const m = String(d.getMonth() + 1).padStart(2, '0');
-    const day = String(d.getDate()).padStart(2, '0');
-    return `${y}-${m}-${day}`;
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+
+  function getNowDateTimeLocal() {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}T${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
   }
 
   function formatMoney(v) {
@@ -163,15 +193,10 @@ const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbxLfGVRzNbxSnUIR0nY
     });
   }
 
-  /* Wrapper unificado: google.script.run (no GAS) ou fetch->doPost (no GitHub Pages) */
-  /**
-   * Identifica automaticamente em qual ambiente o frontend está rodando.
-   */
   function isGasEnvironment() {
     return typeof google !== 'undefined' && google.script && google.script.run;
   }
 
-  /* Wrapper unificado: google.script.run (Apps Script) ou fetch->doPost (GitHub Pages) */
   async function callApi(fnName, ...args) {
     if (isGasEnvironment()) {
       return new Promise((resolve, reject) => {
@@ -220,13 +245,12 @@ const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbxLfGVRzNbxSnUIR0nY
       });
     }
 
-    // Ambiente externo (GitHub Pages / localhost) -> usa POST na URL /exec
     const apiUrl = String(GAS_API_URL || '').trim();
     if (!apiUrl || apiUrl.includes('COLE_SUA_URL')) {
       throw new Error('Configure a constante GAS_API_URL no topo do arquivo app.js.');
     }
     if (apiUrl.endsWith('/dev')) {
-      throw new Error('A constante GAS_API_URL não pode terminar em /dev. Use a URL terminada em /exec.');
+      throw new Error('GAS_API_URL deve terminar em /exec.');
     }
 
     const controller = new AbortController();
@@ -248,26 +272,16 @@ const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbxLfGVRzNbxSnUIR0nY
       try {
         res = JSON.parse(rawText);
       } catch (parseErr) {
-        throw new Error(
-          'Servidor Google retornou HTML em vez de JSON (HTTP ' + response.status + '). ' +
-          'Confira se o doPost(e) foi publicado em uma Nova versão e se "Quem pode acessar" está como "Qualquer pessoa".'
-        );
+        throw new Error('Servidor Google não retornou JSON válido (HTTP ' + response.status + ').');
       }
 
       if (res && res.ok) return res;
-
-      if (res && res.code === 'AUTH_ERROR') {
-        forceLogoutUi(res.message || 'Sessão expirada.');
-      }
+      if (res && res.code === 'AUTH_ERROR') forceLogoutUi(res.message || 'Sessão expirada.');
       throw new Error((res && res.message) || 'Erro na operação.');
     } catch (err) {
-      if (err.name === 'AbortError') {
-        throw new Error('Tempo limite excedido ao comunicar com o servidor.');
-      }
+      if (err.name === 'AbortError') throw new Error('Tempo limite excedido ao comunicar com o servidor.');
       if (String(err.message).includes('Failed to fetch')) {
-        throw new Error(
-          'Bloqueio CORS/conexão com o Google Apps Script. Verifique: (1) GAS_API_URL termina em /exec, (2) Nova versão publicada, (3) Quem pode acessar = Qualquer pessoa.'
-        );
+        throw new Error('Bloqueio CORS/conexão com o Google Apps Script.');
       }
       throw err;
     } finally {
@@ -275,7 +289,6 @@ const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbxLfGVRzNbxSnUIR0nY
     }
   }
 
-  /* SweetAlert2 com fallback nativo */
   function swalBaseOptions() {
     return {
       showClass: { popup: 'swal-apple-show' },
@@ -286,10 +299,7 @@ const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbxLfGVRzNbxSnUIR0nY
   }
 
   function toastSuccess(msg) {
-    if (typeof Swal === 'undefined') {
-      console.log(msg);
-      return;
-    }
+    if (typeof Swal === 'undefined') { console.log(msg); return; }
     Swal.fire({
       ...swalBaseOptions(),
       toast: true,
@@ -303,17 +313,8 @@ const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbxLfGVRzNbxSnUIR0nY
   }
 
   function alertError(msg, title = 'Atenção') {
-    if (typeof Swal === 'undefined') {
-      alert(title + ': ' + msg);
-      return;
-    }
-    Swal.fire({
-      ...swalBaseOptions(),
-      icon: 'error',
-      title: title,
-      text: msg,
-      confirmButtonText: 'Entendi'
-    });
+    if (typeof Swal === 'undefined') { alert(title + ': ' + msg); return; }
+    Swal.fire({ ...swalBaseOptions(), icon: 'error', title, text: msg, confirmButtonText: 'Entendi' });
   }
 
   async function askConfirm(options) {
@@ -324,7 +325,7 @@ const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbxLfGVRzNbxSnUIR0nY
   }
 
   /* =====================================================================
-     MODAIS APPLE-LIKE (CENTRO ABSOLUTO 0 -> 1 / 1 -> 0)
+     MODAIS APPLE-LIKE
      ===================================================================== */
   function openModal(id) {
     const modal = document.getElementById(id);
@@ -351,7 +352,7 @@ const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbxLfGVRzNbxSnUIR0nY
   }
 
   /* =====================================================================
-     TEMA CLARO / ESCURO
+     TEMAS
      ===================================================================== */
   function applyTheme(theme, persistBackend = false) {
     APP_STATE.theme = theme === 'light' ? 'light' : 'dark';
@@ -370,10 +371,7 @@ const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbxLfGVRzNbxSnUIR0nY
       }
     });
 
-    if (APP_STATE.dashboard) {
-      renderCharts();
-    }
-
+    if (APP_STATE.dashboard) renderCharts();
     if (persistBackend && APP_STATE.token) {
       callApi('apiUpdateTheme', APP_STATE.token, APP_STATE.theme).catch(() => {});
     }
@@ -398,11 +396,7 @@ const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbxLfGVRzNbxSnUIR0nY
       loginCard.appendChild(badge);
     }
 
-    const colors = {
-      loading: 'text-amber-400',
-      ok: 'text-emerald-500',
-      error: 'text-rose-500'
-    };
+    const colors = { loading: 'text-amber-400', ok: 'text-emerald-500', error: 'text-rose-500' };
     badge.className = 'text-sm mt-3 text-center font-medium ' + (colors[type] || 'text-muted-custom');
     badge.textContent = text;
   }
@@ -421,15 +415,9 @@ const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbxLfGVRzNbxSnUIR0nY
       setLoginEnvStatus(`Conectando ao servidor (${envLabel})...`, 'loading');
 
       callApi('apiInitApp')
-        .then(() => {
-          setLoginEnvStatus(`Servidor conectado • ${envLabel}`, 'ok');
-        })
-        .catch((e) => {
-          console.warn('[FinCasa] Check inicial:', e.message);
-          setLoginEnvStatus(`Falha (${envLabel}): ${e.message}`, 'error');
-        });
+        .then(() => setLoginEnvStatus(`Servidor conectado • ${envLabel}`, 'ok'))
+        .catch((e) => setLoginEnvStatus(`Falha (${envLabel}): ${e.message}`, 'error'));
     } catch (err) {
-      console.error('[FinCasa] Erro na inicialização:', err);
       showLoginView();
       alertError(err.message || 'Erro ao iniciar a interface.');
     } finally {
@@ -497,6 +485,7 @@ const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbxLfGVRzNbxSnUIR0nY
       document.getElementById('login-password').value = '';
       enterAppShell();
       await loadBootstrapData();
+      startHeartbeat();
       toastSuccess(res.message);
     } catch (err) {
       alertError(err.message, 'Falha no login');
@@ -517,9 +506,7 @@ const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbxLfGVRzNbxSnUIR0nY
     if (!confirm.isConfirmed) return;
 
     showLoader('Encerrando sessão...');
-    try {
-      await callApi('apiLogout', APP_STATE.token);
-    } catch (e) {}
+    try { await callApi('apiLogout', APP_STATE.token); } catch (e) {}
     forceLogoutUi();
     hideLoader();
   }
@@ -537,10 +524,13 @@ const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbxLfGVRzNbxSnUIR0nY
 
       const d = res.data;
       APP_STATE.mesRef = d.mesRef;
+      APP_STATE.dataRevision = String(d.revision || '');
       APP_STATE.dashboard = d.dashboard;
       APP_STATE.categorias = d.categorias || [];
       APP_STATE.cartoes = d.cartoes || [];
       APP_STATE.transacoes = d.transacoes || [];
+      APP_STATE.horasExtras = d.horasExtras || [];
+      APP_STATE.horasExtrasResumo = d.horasExtrasResumo || null;
       APP_STATE.usersList = d.usersList || [];
 
       document.getElementById('current-month-label').textContent = APP_STATE.mesRef;
@@ -548,6 +538,7 @@ const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbxLfGVRzNbxSnUIR0nY
       populateCardFilterSelect();
       renderDashboard();
       renderTransacoesTable();
+      renderHorasExtras();
       renderCartoes();
       renderCategorias();
     } catch (err) {
@@ -601,6 +592,7 @@ const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbxLfGVRzNbxSnUIR0nY
     const titles = {
       dashboard: ['Dashboard', 'Visão geral das suas finanças'],
       transacoes: ['Lançamentos', 'Entradas, saídas e parcelas do mês'],
+      horas: ['Horas Extras', 'Apontamento de turnos e cálculo automático de entradas'],
       cartoes: ['Cartões de Crédito', 'Limites, faturas e vencimentos'],
       categorias: ['Categorias', 'Seus objetos de entradas e saídas'],
       usuarios: ['Gestão de Usuários', 'Cadastro, perfis e status de acesso'],
@@ -742,6 +734,188 @@ const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbxLfGVRzNbxSnUIR0nY
         tooltip: { y: { formatter: (v) => v + '% do limite comprometido' } }
       });
       APP_STATE.charts.cartoes.render();
+    }
+  }
+
+  /* =====================================================================
+     HORAS EXTRAS
+     ===================================================================== */
+  function renderHorasExtras() {
+    const r = APP_STATE.horasExtrasResumo || { totalHorasTexto: '0h 00min', valorTotalMes: 0, valorPagoMes: 0, valorPendenteMes: 0 };
+    const elH = document.getElementById('he-kpi-horas');
+    if (!elH) return;
+
+    elH.textContent = r.totalHorasTexto;
+    document.getElementById('he-kpi-total').textContent = formatMoney(r.valorTotalMes);
+    document.getElementById('he-kpi-pago').textContent = formatMoney(r.valorPagoMes);
+    document.getElementById('he-kpi-pendente').textContent = formatMoney(r.valorPendenteMes);
+
+    const tbody = document.getElementById('horas-table-body');
+    if (APP_STATE.horasExtras.length === 0) {
+      tbody.innerHTML = `<tr><td colspan="9" class="p-8 text-center text-muted-custom">Nenhuma hora extra registrada neste mês.</td></tr>`;
+      return;
+    }
+
+    const showOwner = APP_STATE.user.role === 'ADMIN' && APP_STATE.scopeUserId === 'ALL';
+
+    tbody.innerHTML = APP_STATE.horasExtras.map((h) => {
+      const badgeStatus = h.status === 'PAGO'
+        ? `<button type="button" onclick="toggleHoraExtraStatus(${h.id})" class="px-3 py-1 rounded-xl bg-emerald-500/20 text-emerald-500 font-semibold text-sm">Recebido</button>`
+        : `<button type="button" onclick="toggleHoraExtraStatus(${h.id})" class="px-3 py-1 rounded-xl bg-amber-500/20 text-amber-500 font-semibold text-sm">Pendente</button>`;
+
+      return `
+        <tr class="hover:bg-indigo-500/5 transition">
+          <td class="p-3.5 font-mono text-muted-custom">#${h.id}</td>
+          <td class="p-3.5">
+            <div class="font-semibold">${escapeHtml(h.descricao)}</div>
+            ${showOwner ? `<div class="text-sm text-muted-custom"><i class="fa-solid fa-user mr-1"></i>${escapeHtml(h.ownerName)}</div>` : ''}
+          </td>
+          <td class="p-3.5 whitespace-nowrap text-muted-custom">${escapeHtml(h.entradaEm)}</td>
+          <td class="p-3.5 whitespace-nowrap text-muted-custom">${escapeHtml(h.saidaEm)}</td>
+          <td class="p-3.5 font-semibold text-indigo-400 whitespace-nowrap">${escapeHtml(h.duracaoTexto)}</td>
+          <td class="p-3.5 text-right whitespace-nowrap text-muted-custom">${formatMoney(h.valorHora)}</td>
+          <td class="p-3.5 text-right font-bold text-emerald-500 whitespace-nowrap">+ ${formatMoney(h.valorTotal)}</td>
+          <td class="p-3.5 text-center">${badgeStatus}</td>
+          <td class="p-3.5 text-right whitespace-nowrap">
+            <button type="button" onclick="openEditHoraExtra(${h.id})" class="glass-btn w-9 h-9 rounded-xl mr-1" title="Editar">
+              <i class="fa-solid fa-pen"></i>
+            </button>
+            <button type="button" onclick="confirmDeleteHoraExtra(${h.id})" class="glass-btn w-9 h-9 rounded-xl text-rose-500" title="Excluir">
+              <i class="fa-solid fa-trash"></i>
+            </button>
+          </td>
+        </tr>`;
+    }).join('');
+  }
+
+  function updateHoraExtraPreview() {
+    const ent = document.getElementById('he-entrada').value;
+    const sai = document.getElementById('he-saida').value;
+    const vh = Number(document.getElementById('he-valor-hora').value || 0);
+    const durEl = document.getElementById('he-preview-duracao');
+    const totEl = document.getElementById('he-preview-total');
+
+    if (!ent || !sai) {
+      durEl.textContent = '0h 00min';
+      totEl.textContent = formatMoney(0);
+      return;
+    }
+
+    const d1 = new Date(ent);
+    const d2 = new Date(sai);
+    const diffMin = Math.round((d2.getTime() - d1.getTime()) / 60000);
+
+    if (isNaN(diffMin) || diffMin <= 0) {
+      durEl.textContent = 'Saída deve ser maior que entrada';
+      totEl.textContent = formatMoney(0);
+      return;
+    }
+
+    const h = Math.floor(diffMin / 60);
+    const m = diffMin % 60;
+    const total = (diffMin / 60) * (vh > 0 ? vh : 0);
+
+    durEl.textContent = `${h}h ${String(m).padStart(2, '0')}min`;
+    totEl.textContent = formatMoney(total);
+  }
+
+  function openNewHoraExtra() {
+    document.getElementById('modal-he-title').textContent = 'Registrar Hora Extra';
+    document.getElementById('form-hora-extra').reset();
+    document.getElementById('he-id').value = '';
+    document.getElementById('he-descricao').value = 'Hora Extra';
+
+    const now = getNowDateTimeLocal();
+    document.getElementById('he-entrada').value = now;
+    document.getElementById('he-saida').value = now;
+
+    const lastRate = APP_STATE.horasExtrasResumo && APP_STATE.horasExtrasResumo.ultimoValorHora > 0
+      ? APP_STATE.horasExtrasResumo.ultimoValorHora
+      : '';
+    document.getElementById('he-valor-hora').value = lastRate;
+    updateHoraExtraPreview();
+    openModal('modal-hora-extra');
+  }
+
+  function openEditHoraExtra(id) {
+    const h = APP_STATE.horasExtras.find((x) => x.id === id);
+    if (!h) return;
+
+    document.getElementById('modal-he-title').textContent = `Editar Hora Extra #${h.id}`;
+    document.getElementById('he-id').value = String(h.id);
+    document.getElementById('he-descricao').value = h.descricao;
+    document.getElementById('he-entrada').value = h.entradaIso;
+    document.getElementById('he-saida').value = h.saidaIso;
+    document.getElementById('he-valor-hora').value = String(h.valorHora);
+    document.getElementById('he-status').value = h.status;
+    document.getElementById('he-obs').value = h.observacao;
+    updateHoraExtraPreview();
+    openModal('modal-hora-extra');
+  }
+
+  async function handleSaveHoraExtra(e) {
+    e.preventDefault();
+    const id = Number(document.getElementById('he-id').value || 0);
+    const payload = {
+      id: id || undefined,
+      descricao: document.getElementById('he-descricao').value.trim(),
+      entradaIso: document.getElementById('he-entrada').value,
+      saidaIso: document.getElementById('he-saida').value,
+      valorHora: Number(document.getElementById('he-valor-hora').value),
+      status: document.getElementById('he-status').value,
+      observacao: document.getElementById('he-obs').value.trim()
+    };
+
+    try {
+      showLoader('Contabilizando hora extra...');
+      const res = await callApi('apiSaveHoraExtra', APP_STATE.token, payload);
+      closeModal('modal-hora-extra');
+      toastSuccess(res.message);
+      await loadBootstrapData();
+    } catch (err) {
+      alertError(err.message);
+    } finally {
+      hideLoader();
+    }
+  }
+
+  async function toggleHoraExtraStatus(id) {
+    try {
+      showLoader('Atualizando status...');
+      const res = await callApi('apiToggleStatusHoraExtra', APP_STATE.token, id);
+      toastSuccess(res.message);
+      await loadBootstrapData();
+    } catch (err) {
+      alertError(err.message);
+    } finally {
+      hideLoader();
+    }
+  }
+
+  async function confirmDeleteHoraExtra(id) {
+    const h = APP_STATE.horasExtras.find((x) => x.id === id);
+    if (!h) return;
+
+    const conf = await askConfirm({
+      icon: 'warning',
+      title: 'Excluir hora extra?',
+      text: `Remover "${h.descricao}" (${h.duracaoTexto} = ${formatMoney(h.valorTotal)}) e a entrada financeira vinculada?`,
+      showCancelButton: true,
+      confirmButtonColor: '#e11d48',
+      confirmButtonText: 'Sim, excluir',
+      cancelButtonText: 'Cancelar'
+    });
+    if (!conf.isConfirmed) return;
+
+    try {
+      showLoader('Excluindo...');
+      const res = await callApi('apiDeleteHoraExtra', APP_STATE.token, id);
+      toastSuccess(res.message);
+      await loadBootstrapData();
+    } catch (err) {
+      alertError(err.message);
+    } finally {
+      hideLoader();
     }
   }
 
@@ -1125,7 +1299,7 @@ const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbxLfGVRzNbxSnUIR0nY
   }
 
   /* =====================================================================
-     CATEGORIAS (OBJETOS FINANCEIROS)
+     CATEGORIAS
      ===================================================================== */
   function renderCategorias() {
     const recList = APP_STATE.categorias.filter((c) => c.tipo === 'RECEITA');
@@ -1228,18 +1402,18 @@ const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbxLfGVRzNbxSnUIR0nY
   }
 
   /* =====================================================================
-     ADMIN: GESTÃO DE USUÁRIOS
+     ADMIN: USUÁRIOS E LOGS
      ===================================================================== */
-  async function loadAdminUsers() {
+  async function loadAdminUsers(showSpin = true) {
+    if (showSpin) showLoader('Carregando usuários...');
     try {
-      showLoader('Carregando usuários...');
       const res = await callApi('apiAdminGetUsers', APP_STATE.token);
       APP_STATE.adminUsers = res.data || [];
       renderAdminUsers();
     } catch (err) {
       alertError(err.message);
     } finally {
-      hideLoader();
+      if (showSpin) hideLoader();
     }
   }
 
@@ -1250,9 +1424,7 @@ const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbxLfGVRzNbxSnUIR0nY
         <td class="p-3.5 font-mono text-muted-custom">#${u.id}</td>
         <td class="p-3.5 font-semibold">${escapeHtml(u.nome)}<div class="text-sm text-muted-custom font-normal">${escapeHtml(u.email)}</div></td>
         <td class="p-3.5">${escapeHtml(u.username)}</td>
-        <td class="p-3.5">
-          <span class="px-2.5 py-1 rounded-xl text-sm font-semibold ${u.role === 'ADMIN' ? 'bg-indigo-500/20 text-indigo-400' : 'bg-slate-500/20 text-muted-custom'}">${u.role}</span>
-        </td>
+        <td class="p-3.5"><span class="px-2.5 py-1 rounded-xl text-sm font-semibold ${u.role === 'ADMIN' ? 'bg-indigo-500/20 text-indigo-400' : 'bg-slate-500/20 text-muted-custom'}">${u.role}</span></td>
         <td class="p-3.5">
           <button type="button" onclick="toggleAdminUserStatus(${u.id})" class="px-2.5 py-1 rounded-xl text-sm font-semibold ${u.ativo ? 'bg-emerald-500/20 text-emerald-500' : 'bg-rose-500/20 text-rose-500'}">
             ${u.ativo ? 'Ativo' : 'Inativo'}
@@ -1260,9 +1432,7 @@ const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbxLfGVRzNbxSnUIR0nY
         </td>
         <td class="p-3.5 hidden md:table-cell text-muted-custom">${escapeHtml(u.criadoEm)}</td>
         <td class="p-3.5 text-right">
-          <button type="button" onclick="openEditUser(${u.id})" class="glass-btn w-9 h-9 rounded-xl" title="Editar usuário">
-            <i class="fa-solid fa-pen"></i>
-          </button>
+          <button type="button" onclick="openEditUser(${u.id})" class="glass-btn w-9 h-9 rounded-xl" title="Editar usuário"><i class="fa-solid fa-pen"></i></button>
         </td>
       </tr>
     `).join('');
@@ -1333,12 +1503,9 @@ const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbxLfGVRzNbxSnUIR0nY
     }
   }
 
-  /* =====================================================================
-     ADMIN: AUDITORIA DE LOGS
-     ===================================================================== */
-  async function loadAdminLogs() {
+  async function loadAdminLogs(showSpin = true) {
+    if (showSpin) showLoader('Carregando logs...');
     try {
-      showLoader('Carregando logs...');
       const res = await callApi('apiAdminGetLogs', APP_STATE.token, {
         search: document.getElementById('filter-logs-search').value.trim(),
         acao: document.getElementById('filter-logs-acao').value,
@@ -1349,7 +1516,7 @@ const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbxLfGVRzNbxSnUIR0nY
     } catch (err) {
       alertError(err.message);
     } finally {
-      hideLoader();
+      if (showSpin) hideLoader();
     }
   }
 
@@ -1375,9 +1542,6 @@ const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbxLfGVRzNbxSnUIR0nY
     `).join('');
   }
 
-  /* =====================================================================
-     PERFIL: ALTERAR PRÓPRIA SENHA
-     ===================================================================== */
   async function handleChangeOwnPassword(e) {
     e.preventDefault();
     const currentPassword = document.getElementById('pwd-current').value;
@@ -1472,6 +1636,7 @@ const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbxLfGVRzNbxSnUIR0nY
     });
 
     document.getElementById('btn-new-transaction').addEventListener('click', () => openNewTransacao(0));
+    document.getElementById('btn-new-hora').addEventListener('click', openNewHoraExtra);
     document.getElementById('btn-new-card').addEventListener('click', openNewCard);
     document.getElementById('btn-new-category').addEventListener('click', openNewCategory);
     document.getElementById('btn-new-user').addEventListener('click', openNewUser);
@@ -1481,6 +1646,15 @@ const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbxLfGVRzNbxSnUIR0nY
     });
 
     document.getElementById('form-transacao').addEventListener('submit', handleSaveTransacao);
+    document.getElementById('form-hora-extra').addEventListener('submit', handleSaveHoraExtra);
+    ['he-entrada', 'he-saida', 'he-valor-hora'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) {
+        el.addEventListener('input', updateHoraExtraPreview);
+        el.addEventListener('change', updateHoraExtraPreview);
+      }
+    });
+
     document.getElementById('form-cartao').addEventListener('submit', handleSaveCard);
     document.getElementById('form-categoria').addEventListener('submit', handleSaveCategory);
     document.getElementById('form-usuario').addEventListener('submit', handleSaveUser);
@@ -1494,10 +1668,10 @@ const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbxLfGVRzNbxSnUIR0nY
       }
     });
 
-    document.getElementById('btn-refresh-logs').addEventListener('click', loadAdminLogs);
-    document.getElementById('filter-logs-acao').addEventListener('change', loadAdminLogs);
+    document.getElementById('btn-refresh-logs').addEventListener('click', () => loadAdminLogs(true));
+    document.getElementById('filter-logs-acao').addEventListener('change', () => loadAdminLogs(true));
     document.getElementById('filter-logs-search').addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') loadAdminLogs();
+      if (e.key === 'Enter') loadAdminLogs(true);
     });
   }
 
